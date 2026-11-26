@@ -32,7 +32,7 @@ import {
     audioBufferToWavBlob
 } from './editor-export-pipeline.js';
 import { WaveformTimelineRenderer } from './editor-waveform-renderer.js';
-import { librarySongs } from './song-data.js';
+import { librarySongs } from './song-data.js?v=20261126';
 import { lyricsData } from './lyrics-data.js';
 
 /**
@@ -60,7 +60,7 @@ export class EditorSearchBar {
         this.clearBtn = domElements.clearBtn;
         this.dropdown = domElements.dropdown;
         this.list = domElements.list;
-        this.songs = songs || [];
+        this.songs = (songs || []).filter(s => !s.isHidden);
         this.onSelectSong = onSelectSong;
 
         this.filteredSongs = [...this.songs];
@@ -323,7 +323,10 @@ export class MedixlyEditorWorkspace {
         // Load initial track (either URL param song or first in library)
         const params = (typeof window !== 'undefined') ? new URLSearchParams(window.location.search) : null;
         const songId = params?.get('song') || 'dead-fresh';
-        const targetSong = librarySongs.find(s => s.id === songId) || librarySongs[0];
+        const targetSong = librarySongs.find(s => s.id === songId && !s.isHidden)
+            || librarySongs.find(s => s.id === songId)
+            || librarySongs.find(s => !s.isHidden)
+            || librarySongs[0];
 
         if (targetSong) {
             await this.loadTrack(targetSong);
@@ -579,9 +582,21 @@ export class MedixlyEditorWorkspace {
                 arrayBuffer = await customFile.arrayBuffer();
                 this.audioEl.src = URL.createObjectURL(customFile);
             } else {
-                const audioUrl = song.src || song.streamUrl;
+                const primarySrc = song.src || '';
+                const remoteStream = (song.streamUrl && typeof song.streamUrl === 'string' && song.streamUrl.startsWith('http'))
+                    ? song.streamUrl
+                    : '';
+                const isLocalHost = typeof window !== 'undefined' && window.location && (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost');
+                let audioUrl = (isLocalHost && primarySrc.startsWith('/music/'))
+                    ? primarySrc
+                    : (remoteStream || primarySrc || song.streamUrl);
                 this.audioEl.src = audioUrl;
-                const response = await fetch(audioUrl);
+                let response = await fetch(audioUrl);
+                if (!response.ok && remoteStream && audioUrl !== remoteStream) {
+                    audioUrl = remoteStream;
+                    this.audioEl.src = audioUrl;
+                    response = await fetch(audioUrl);
+                }
                 if (!response.ok) throw new Error(`HTTP error: ${response.status}`);
                 arrayBuffer = await response.arrayBuffer();
             }

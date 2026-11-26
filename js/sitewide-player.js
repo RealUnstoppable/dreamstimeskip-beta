@@ -4,9 +4,42 @@ import { escapeHTML } from "./utils.js";
 
 import { mixEngine } from "./audio-engine.js";
 
-import { librarySongs, getSongById } from './song-data.js?v=1791167969660';
+import { librarySongs, getSongById } from './song-data.js?v=20261126';
 
 const STORAGE_KEY = 'dts_music_state';
+
+const visibleLibrarySongs = librarySongs.filter(s => !s.isHidden);
+const defaultLibrarySongs = visibleLibrarySongs.length > 0 ? visibleLibrarySongs : librarySongs;
+
+function isLocalRuntimeHost() {
+    if (typeof window === 'undefined' || !window.location) return false;
+    const host = window.location.hostname;
+    return host === '127.0.0.1' || host === 'localhost';
+}
+
+function resolvePlayableAudioSrc(song) {
+    if (!song) return '';
+    const primarySrc = song.src || song.audioUrl || song.url || '';
+    const remoteStream = (song.streamUrl && typeof song.streamUrl === 'string' && song.streamUrl.startsWith('http'))
+        ? song.streamUrl
+        : '';
+    if (isLocalRuntimeHost() && primarySrc.startsWith('/music/')) {
+        return primarySrc;
+    }
+    return remoteStream || primarySrc || song.streamUrl || '';
+}
+
+function isAudioElementMatched(audioEl, targetUrl) {
+    if (!audioEl || !audioEl.src || !targetUrl) return false;
+    if (audioEl.src === targetUrl) return true;
+    try {
+        const currentDecoded = decodeURI(audioEl.src);
+        const targetDecoded = decodeURI(targetUrl);
+        return currentDecoded === targetDecoded || currentDecoded.endsWith(targetDecoded);
+    } catch (_) {
+        return audioEl.src.endsWith(targetUrl);
+    }
+}
 
 // High-quality SVGs for Lexi and playerhead
 export const ICONS = {
@@ -39,10 +72,10 @@ class SitewideMusicEngine {
             if (raw) {
                 const parsed = JSON.parse(raw);
                 return {
-                    songId: parsed.songId || librarySongs[0].id,
+                    songId: parsed.songId || defaultLibrarySongs[0]?.id || librarySongs[0].id,
                     isPlaying: !!parsed.isPlaying,
                     currentTime: typeof parsed.currentTime === 'number' ? parsed.currentTime : 0,
-                    queue: Array.isArray(parsed.queue) && parsed.queue.length ? parsed.queue : librarySongs.map(s => s.id),
+                    queue: Array.isArray(parsed.queue) && parsed.queue.length ? parsed.queue : defaultLibrarySongs.map(s => s.id),
                     queueIndex: typeof parsed.queueIndex === 'number' ? parsed.queueIndex : 0,
                     timestamp: parsed.timestamp || Date.now(),
                     volume: typeof parsed.volume === 'number' ? parsed.volume : 0.8,
@@ -54,10 +87,10 @@ class SitewideMusicEngine {
         } catch (_) { /* ignore playback or state error */ }
 
         return {
-            songId: librarySongs[0].id,
+            songId: defaultLibrarySongs[0]?.id || librarySongs[0].id,
             isPlaying: false,
             currentTime: 0,
-            queue: librarySongs.map(s => s.id),
+            queue: defaultLibrarySongs.map(s => s.id),
             queueIndex: 0,
             timestamp: Date.now(),
             volume: 0.8,
@@ -76,7 +109,9 @@ class SitewideMusicEngine {
     }
 
     getCurrentSong() {
-        return getSongById(this.state.songId) || librarySongs[0];
+        const found = getSongById(this.state.songId);
+        if (found && !found.isHidden) return found;
+        return defaultLibrarySongs[0] || found || librarySongs[0];
     }
 
     notifyListeners() {
@@ -104,7 +139,8 @@ class SitewideMusicEngine {
         dummyAudio.crossOrigin = 'anonymous';
         mixEngine.init(this.audio, dummyAudio);
         
-        this.audio.src = song.src;
+        delete this.audio.dataset.fallbackSongId;
+        this.audio.src = resolvePlayableAudioSrc(song);
         mixEngine.setDeckVolume('A', this.state.volume);
 
         // Calculate elapsed seconds since navigation started
@@ -151,6 +187,27 @@ class SitewideMusicEngine {
             this.updateProgressBar();
         });
 
+        // Fallback between primary src and streamUrl if a source fails to load
+        this.audio.addEventListener('error', () => {
+            const currentSong = this.getCurrentSong();
+            if (!currentSong) return;
+            const currentSrc = this.audio.src || '';
+            const candidates = [
+                resolvePlayableAudioSrc(currentSong),
+                currentSong.streamUrl,
+                currentSong.src
+            ].filter(Boolean);
+            const fallback = candidates.find(url => !isAudioElementMatched(this.audio, url) && currentSrc !== url);
+            if (fallback && this.audio.dataset.fallbackSongId !== currentSong.id) {
+                this.audio.dataset.fallbackSongId = currentSong.id;
+                this.audio.src = fallback;
+                this.audio.load();
+                if (this.state.isPlaying) {
+                    this.audio.play().catch(() => {});
+                }
+            }
+        });
+
         // Auto advance to next song when finished
         this.audio.addEventListener('ended', () => {
             this.next();
@@ -173,8 +230,10 @@ class SitewideMusicEngine {
                 this.state = newState;
                 if (!this.isHarmonyTunesPage && this.audio) {
                     const activeSong = this.getCurrentSong();
-                    if (this.audio.src !== location.origin + activeSong.src && !this.audio.src.endsWith(activeSong.src)) {
-                        this.audio.src = activeSong.src;
+                    const activeSrc = resolvePlayableAudioSrc(activeSong);
+                    if (activeSrc && !isAudioElementMatched(this.audio, activeSrc)) {
+                        delete this.audio.dataset.fallbackSongId;
+                        this.audio.src = activeSrc;
                         this.audio.currentTime = newState.currentTime;
                     }
                     if (newState.isPlaying && this.audio.paused) {
@@ -195,8 +254,10 @@ class SitewideMusicEngine {
         }
         if (!this.audio) this.initBackgroundAudio();
         const song = this.getCurrentSong();
-        if (!this.audio.src || (!this.audio.src.endsWith(song.src) && this.audio.src !== song.src)) {
-            this.audio.src = song.src;
+        const targetSrc = resolvePlayableAudioSrc(song);
+        if (targetSrc && (!this.audio.src || !isAudioElementMatched(this.audio, targetSrc))) {
+            delete this.audio.dataset.fallbackSongId;
+            this.audio.src = targetSrc;
             this.audio.currentTime = this.state.currentTime || 0;
         }
         await mixEngine.ensureRunning();
@@ -264,7 +325,9 @@ class SitewideMusicEngine {
 
         if (!this.audio) this.initBackgroundAudio();
         if (this.audio) {
-            this.audio.src = song.src;
+            const targetSrc = resolvePlayableAudioSrc(song);
+            delete this.audio.dataset.fallbackSongId;
+            if (targetSrc) this.audio.src = targetSrc;
             this.audio.currentTime = 0;
             await mixEngine.ensureRunning().catch(() => {});
             this.audio.play().then(() => {
@@ -278,7 +341,7 @@ class SitewideMusicEngine {
     next() {
         let newIdx = this.state.queueIndex + 1;
         if (newIdx >= this.state.queue.length) newIdx = 0;
-        const nextSongId = this.state.queue[newIdx] || librarySongs[0].id;
+        const nextSongId = this.state.queue[newIdx] || defaultLibrarySongs[0]?.id || librarySongs[0].id;
 
         this.saveState({
             songId: nextSongId,
@@ -295,7 +358,9 @@ class SitewideMusicEngine {
 
         const song = getSongById(nextSongId);
         if (song && this.audio) {
-            this.audio.src = song.src;
+            const targetSrc = resolvePlayableAudioSrc(song);
+            delete this.audio.dataset.fallbackSongId;
+            if (targetSrc) this.audio.src = targetSrc;
             this.audio.currentTime = 0;
             this.audio.play().catch(() => {});
         }
@@ -304,7 +369,7 @@ class SitewideMusicEngine {
     prev() {
         let newIdx = this.state.queueIndex - 1;
         if (newIdx < 0) newIdx = this.state.queue.length - 1;
-        const prevSongId = this.state.queue[newIdx] || librarySongs[0].id;
+        const prevSongId = this.state.queue[newIdx] || defaultLibrarySongs[0]?.id || librarySongs[0].id;
 
         this.saveState({
             songId: prevSongId,
@@ -321,7 +386,9 @@ class SitewideMusicEngine {
 
         const song = getSongById(prevSongId);
         if (song && this.audio) {
-            this.audio.src = song.src;
+            const targetSrc = resolvePlayableAudioSrc(song);
+            delete this.audio.dataset.fallbackSongId;
+            if (targetSrc) this.audio.src = targetSrc;
             this.audio.currentTime = 0;
             this.audio.play().catch(() => {});
         }

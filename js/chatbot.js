@@ -3,7 +3,7 @@ import { app, db, auth } from './firebase.js';
 import { collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
 import { escapeHTML } from './utils.js';
 import { getVertexAI, getGenerativeModel } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-vertexai.js";
-import { librarySongs, getSongById } from './song-data.js?v=20260920';
+import { librarySongs, getSongById } from './song-data.js?v=20261126';
 import { lyricsData } from './lyrics-data.js';
 import { products, productMap } from './products-data.js';
 
@@ -384,7 +384,9 @@ export function getDreamsCountdownsData() {
 }
 
 export function searchMusicLibrary(query) {
-    if (!query) return librarySongs.slice(0, 5);
+    const visibleSongs = librarySongs.filter(s => !s.isHidden);
+    const catalog = visibleSongs.length > 0 ? visibleSongs : librarySongs;
+    if (!query) return catalog.slice(0, 5);
     const q = query.toLowerCase().trim();
     const cleanQ = q.replace(/^(show\s+lyrics\s+for\s+|show\s+lyrics\s+|view\s+lyrics\s+for\s+|view\s+lyrics\s+|lyrics\s+for\s+|lyrics\s+to\s+|lyrics\s+of\s+|play\s+|listen to\s+|put on\s+|queue\s+|search\s+|find\s+)/i, '')
                     .replace(/^(a\s+song|a\s+track|some\s+music|music|songs)/i, '')
@@ -392,10 +394,10 @@ export function searchMusicLibrary(query) {
                     .trim();
 
     if (!cleanQ || cleanQ.length < 2) {
-        return librarySongs.slice(0, 5);
+        return catalog.slice(0, 5);
     }
 
-    let matches = librarySongs.filter(s => 
+    let matches = catalog.filter(s => 
         (s.title && s.title.toLowerCase().includes(cleanQ)) || 
         (s.artist && s.artist.toLowerCase().includes(cleanQ)) ||
         (s.id && s.id.toLowerCase() === cleanQ)
@@ -403,7 +405,7 @@ export function searchMusicLibrary(query) {
 
     if (matches.length === 0 && cleanQ.length > 2) {
         const words = cleanQ.split(/\s+/).filter(w => w.length > 2);
-        matches = librarySongs.filter(s => 
+        matches = catalog.filter(s => 
             words.some(w => (s.title && s.title.toLowerCase().includes(w)) || (s.artist && s.artist.toLowerCase().includes(w)))
         );
     }

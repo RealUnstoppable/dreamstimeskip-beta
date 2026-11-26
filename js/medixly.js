@@ -1,9 +1,9 @@
 import { auth, db } from './auth.js';
 import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-auth.js";
 import { doc, getDoc, setDoc, updateDoc, arrayUnion, arrayRemove, collection, addDoc, serverTimestamp, onSnapshot, getDocs } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
-import { lyricsData } from './lyrics-data.js?v=1791167969660b';
+import { lyricsData } from './lyrics-data.js?v=20261126';
 
-import { librarySongs, songColors, getSongById } from './song-data.js?v=1791167969660b';
+import { librarySongs, songColors, getSongById } from './song-data.js?v=20261126';
 import { mixEngine } from "./audio-engine.js";
 import { audioAdManager } from "./audio-ads.js";
 import {
@@ -84,6 +84,36 @@ function escapeHTML(str) {
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#039;");
+}
+
+function isLocalRuntimeHost() {
+    if (typeof window === 'undefined' || !window.location) return false;
+    const host = window.location.hostname;
+    return host === '127.0.0.1' || host === 'localhost';
+}
+
+function resolvePlayableAudioSrc(song) {
+    if (!song) return '';
+    const primarySrc = song.src || song.audioUrl || song.url || '';
+    const remoteStream = (song.streamUrl && typeof song.streamUrl === 'string' && song.streamUrl.startsWith('http'))
+        ? song.streamUrl
+        : '';
+    if (isLocalRuntimeHost() && primarySrc.startsWith('/music/')) {
+        return primarySrc;
+    }
+    return remoteStream || primarySrc || song.streamUrl || '';
+}
+
+function isAudioElementMatched(audioEl, targetUrl) {
+    if (!audioEl || !audioEl.src || !targetUrl) return false;
+    if (audioEl.src === targetUrl) return true;
+    try {
+        const currentDecoded = decodeURI(audioEl.src);
+        const targetDecoded = decodeURI(targetUrl);
+        return currentDecoded === targetDecoded || currentDecoded.endsWith(targetDecoded);
+    } catch (_) {
+        return audioEl.src.endsWith(targetUrl);
+    }
 }
 
 let isHarmonyTunesInitialized = false;
@@ -400,7 +430,7 @@ function initHarmonyTunes() {
         }
 
         // Resilient fallback pool
-        const validSongs = librarySongs.filter(s => !s.isHidden && (s.src || s.streamUrl));
+        const validSongs = librarySongs.filter(s => !s.isHidden && Boolean(resolvePlayableAudioSrc(s)));
         const notCurrent = validSongs.filter(s => !currentQueue[currentSongIndex] || s.id !== currentQueue[currentSongIndex].id);
         if (notCurrent.length > 0) {
             return notCurrent[Math.floor(Math.random() * notCurrent.length)];
@@ -536,7 +566,7 @@ function initHarmonyTunes() {
         let recommended;
         if (prefs && (prefs.genres?.length || prefs.favoriteArtists?.length || prefs.role)) {
             recommended = [...librarySongs]
-                .filter(s => !s.isHidden && (s.src && (s.src.startsWith('http') || (s.src.startsWith('/music/') && !s.id.startsWith('song-')))))
+                .filter(s => !s.isHidden && Boolean(resolvePlayableAudioSrc(s)))
                 .map(song => ({
                     song,
                     score: computePersonalizedScore(song, prefs) + (Math.random() * 5)
@@ -562,7 +592,7 @@ function initHarmonyTunes() {
             }
         } else {
             recommended = [...librarySongs]
-                .filter(s => !s.isHidden && (s.src && (s.src.startsWith('http') || (s.src.startsWith('/music/') && !s.id.startsWith('song-')))))
+                .filter(s => !s.isHidden && Boolean(resolvePlayableAudioSrc(s)))
                 .sort(() => 0.5 - Math.random());
         }
 
@@ -757,7 +787,7 @@ function initHarmonyTunes() {
     window.getPersonalizedRecommendations = () => {
         const prefs = loadActiveUserPreferences();
         return [...librarySongs]
-            .filter(s => !s.isHidden && s.src)
+            .filter(s => !s.isHidden && Boolean(resolvePlayableAudioSrc(s)))
             .map(s => ({ song: s, score: computePersonalizedScore(s, prefs) }))
             .sort((a, b) => b.score - a.score)
             .map(item => item.song);
@@ -1137,9 +1167,15 @@ function initHarmonyTunes() {
         const activateResult = (row) => {
             if (!row) return;
             const songId = row.dataset.songId;
-            const idx = librarySongs.findIndex(s => s.id === songId);
-            if (idx !== -1) {
-                playContext(librarySongs, idx);
+            const visibleSongs = librarySongs.filter(s => !s.isHidden);
+            const vIdx = visibleSongs.findIndex(s => s.id === songId);
+            if (vIdx !== -1) {
+                playContext(visibleSongs, vIdx);
+            } else {
+                const idx = librarySongs.findIndex(s => s.id === songId);
+                if (idx !== -1) {
+                    playContext(librarySongs, idx);
+                }
             }
             closeSpotlight();
         };
@@ -1279,12 +1315,14 @@ function initHarmonyTunes() {
         if (typeof initLexiStatusIndicator === 'function') initLexiStatusIndicator();
         
         let restored = false;
+        const visibleLibrarySongs = librarySongs.filter(s => !s.isHidden);
+        const defaultQueuePool = visibleLibrarySongs.length > 0 ? visibleLibrarySongs : librarySongs;
         try {
             
             if (initialSongId) {
-                const sIndex = librarySongs.findIndex(s => s.id === initialSongId);
+                const sIndex = defaultQueuePool.findIndex(s => s.id === initialSongId);
                 if (sIndex !== -1) {
-                    currentQueue = [...librarySongs];
+                    currentQueue = [...defaultQueuePool];
                     currentSongIndex = sIndex;
                     loadSong(currentSongIndex);
                     activeAudio.addEventListener('loadedmetadata', () => {
@@ -1293,6 +1331,18 @@ function initHarmonyTunes() {
                     restored = true;
                     // Remove param from URL without reloading
                     window.history.replaceState({}, document.title, window.location.pathname);
+                } else {
+                    const fallbackIdx = librarySongs.findIndex(s => s.id === initialSongId);
+                    if (fallbackIdx !== -1) {
+                        currentQueue = [...librarySongs];
+                        currentSongIndex = fallbackIdx;
+                        loadSong(currentSongIndex);
+                        activeAudio.addEventListener('loadedmetadata', () => {
+                            playSong();
+                        }, { once: true });
+                        restored = true;
+                        window.history.replaceState({}, document.title, window.location.pathname);
+                    }
                 }
             } else if (initialPlaylist) {
                 window.loadPlaylistView = loadPlaylistView; // ensure it's available
@@ -1306,10 +1356,10 @@ function initHarmonyTunes() {
             if (savedRaw && !restored) {
                 const saved = JSON.parse(savedRaw);
                 if (Array.isArray(saved.queue) && saved.queue.length) {
-                    const mapped = saved.queue.map(id => librarySongsMap.get(id)).filter(Boolean);
+                    const mapped = saved.queue.map(id => librarySongsMap.get(id)).filter(s => s && !s.isHidden);
                     if (mapped.length) currentQueue = mapped;
                 } else {
-                    currentQueue = [...librarySongs];
+                    currentQueue = [...defaultQueuePool];
                 }
 
                 let foundIndex = saved.songId ? currentQueue.findIndex(s => s.id === saved.songId) : -1;
@@ -1383,7 +1433,7 @@ function initHarmonyTunes() {
         } catch (_) { /* ignore local storage error */ }
 
         if (!restored) {
-            currentQueue = [...librarySongs];
+            currentQueue = [...defaultQueuePool];
             currentSongIndex = 0;
             loadSong(0);
         }
@@ -1605,7 +1655,7 @@ function initHarmonyTunes() {
                 };
             } else if (type === 'top100' || type === 'top-100') {
                 const top100Songs = librarySongs
-                    .filter(s => s.tags && s.tags.includes('top100'))
+                    .filter(s => !s.isHidden && s.tags && s.tags.includes('top100'))
                     .sort((a, b) => (a.rank || 999) - (b.rank || 999));
                 if (titleEl) titleEl.textContent = "Top 100";
                 if (descEl) descEl.textContent = `Medixly Official Top 100 • 100 ranked songs • Updated Daily`;
@@ -1615,7 +1665,7 @@ function initHarmonyTunes() {
                     if (top100Songs.length > 0) playContext(top100Songs, 0);
                 };
             } else if (type === 'hiphop') {
-                const hiphopSongs = librarySongs.filter(s => s.tags && (s.tags.includes('hiphop') || s.tags.includes('rap')));
+                const hiphopSongs = librarySongs.filter(s => !s.isHidden && s.tags && (s.tags.includes('hiphop') || s.tags.includes('rap')));
                 if (titleEl) titleEl.textContent = "Rap Caviar";
                 if (descEl) descEl.textContent = `Top Tier Rap • ${hiphopSongs.length} songs`;
                 if (coverImg) coverImg.src = "/images/harmony-tunes-card.jpg";
@@ -1624,7 +1674,7 @@ function initHarmonyTunes() {
                     if (hiphopSongs.length > 0) playContext(hiphopSongs, 0);
                 };
             } else if (type === 'viral') {
-                const viralSongs = librarySongs.filter(s => s.tags && s.tags.includes('viral'));
+                const viralSongs = librarySongs.filter(s => !s.isHidden && s.tags && s.tags.includes('viral'));
                 if (titleEl) titleEl.textContent = "Viral Hits";
                 if (descEl) descEl.textContent = `Trending on TikTok • ${viralSongs.length} songs`;
                 if (coverImg) coverImg.src = "/images/harmony-tunes-card.jpg";
@@ -1633,7 +1683,7 @@ function initHarmonyTunes() {
                     if (viralSongs.length > 0) playContext(viralSongs, 0);
                 };
             } else if (type === 'chill') {
-                const chillSongs = librarySongs.filter(s => s.tags && (s.tags.includes('chill') || s.tags.includes('r&b') || s.tags.includes('indie')));
+                const chillSongs = librarySongs.filter(s => !s.isHidden && s.tags && (s.tags.includes('chill') || s.tags.includes('r&b') || s.tags.includes('indie')));
                 if (titleEl) titleEl.textContent = "Late Night";
                 if (descEl) descEl.textContent = `Chill Vibes • ${chillSongs.length} songs`;
                 if (coverImg) coverImg.src = "/images/harmony-tunes-card.jpg";
@@ -1644,7 +1694,7 @@ function initHarmonyTunes() {
             } else if (type === 'curated-mix') {
                 const prefs = loadActiveUserPreferences();
                 const songs = [...librarySongs]
-                    .filter(s => !s.isHidden && s.src)
+                    .filter(s => !s.isHidden && Boolean(resolvePlayableAudioSrc(s)))
                     .map(s => ({ song: s, score: computePersonalizedScore(s, prefs) }))
                     .sort((a, b) => b.score - a.score)
                     .slice(0, 50)
@@ -1657,7 +1707,7 @@ function initHarmonyTunes() {
                     if (songs.length > 0) playContext(songs, 0);
                 };
             } else if (type === 'creator-vault') {
-                const songs = librarySongs.filter(s => s.tags && (s.tags.includes('viral') || s.tags.includes('soundtrack') || (s.bpm && s.bpm >= 125)));
+                const songs = librarySongs.filter(s => !s.isHidden && s.tags && (s.tags.includes('viral') || s.tags.includes('soundtrack') || (s.bpm && s.bpm >= 125)));
                 if (titleEl) titleEl.textContent = "Creator Sound Vault";
                 if (descEl) descEl.textContent = `High Impact Beats, Risers & SFX for Edits • ${songs.length} songs`;
                 if (coverImg) coverImg.src = "/images/harmony-tunes-card.jpg";
@@ -1668,8 +1718,8 @@ function initHarmonyTunes() {
             } else if (type === 'artist-spotlight') {
                 const prefs = loadActiveUserPreferences();
                 const topArtist = (prefs?.favoriteArtists?.[0] || '').toLowerCase();
-                const songs = librarySongs.filter(s => (s.artist || '').toLowerCase().includes(topArtist));
-                const list = songs.length > 0 ? songs : librarySongs.slice(0, 25);
+                const songs = librarySongs.filter(s => !s.isHidden && (s.artist || '').toLowerCase().includes(topArtist));
+                const list = songs.length > 0 ? songs : librarySongs.filter(s => !s.isHidden).slice(0, 25);
                 const displayName = prefs?.favoriteArtists?.[0] || 'Artist';
                 if (titleEl) titleEl.textContent = `Spotlight: ${displayName}`;
                 if (descEl) descEl.textContent = `Essential catalog & featured tracks • ${list.length} songs`;
@@ -1691,12 +1741,13 @@ function initHarmonyTunes() {
                     };
                 } else {
                     // Default Main
+                    const visibleSongs = librarySongs.filter(s => !s.isHidden);
                     if (titleEl) titleEl.textContent = "All Available Tracks";
-                    if (descEl) descEl.textContent = `Unstoppable Media • Official Library • ${librarySongs.length} songs`;
+                    if (descEl) descEl.textContent = `Unstoppable Media • Official Library • ${visibleSongs.length} songs`;
                     if (coverImg) coverImg.src = "/images/harmony-tunes-card.jpg";
-                    renderSongTable(librarySongs);
+                    renderSongTable(visibleSongs);
                     if (playBtn) playBtn.onclick = () => {
-                        playContext(librarySongs, 0);
+                        playContext(visibleSongs, 0);
                     };
                 }
             }
@@ -1743,7 +1794,7 @@ function initHarmonyTunes() {
             if (recentSongs.length > 0) {
                 container.innerHTML = recentSongs.map(song => createSongCard(song)).join('');
             } else {
-                container.innerHTML = groupSongsByTitle(librarySongs).slice(0, 4).map(group => createGroupCard(group)).join('');
+                container.innerHTML = groupSongsByTitle(librarySongs.filter(s => !s.isHidden)).slice(0, 4).map(group => createGroupCard(group)).join('');
             }
         } else if (tab === 'playlists') {
             const playlistCards = [
@@ -1815,7 +1866,7 @@ function initHarmonyTunes() {
         const containerViralNow = document.getElementById('container-viral-now');
         if (containerViralNow) {
             // Re-order library for leaderboard
-            let viralSongs = [...librarySongs];
+            let viralSongs = librarySongs.filter(s => !s.isHidden);
             const priorityIds = [
                 'summer-bummer',
                 'on-the-floor',
@@ -1938,9 +1989,13 @@ function initHarmonyTunes() {
             if (viralPlayBtn) {
                 viralPlayBtn.addEventListener('click', () => {
                     if (!viralTargetSongId) return;
-                    const songIdx = librarySongs.findIndex(s => s.id === viralTargetSongId);
+                    const visibleSongs = librarySongs.filter(s => !s.isHidden);
+                    const songIdx = visibleSongs.findIndex(s => s.id === viralTargetSongId);
                     if (songIdx !== -1) {
-                        playContext(librarySongs, songIdx);
+                        playContext(visibleSongs, songIdx);
+                    } else {
+                        const rawIdx = librarySongs.findIndex(s => s.id === viralTargetSongId);
+                        if (rawIdx !== -1) playContext(librarySongs, rawIdx);
                     }
                     closeViralStats();
                 });
@@ -2104,8 +2159,14 @@ function initHarmonyTunes() {
 
     window.playSongById = (id) => {
         __recordHistory();
-        const songIndex = librarySongs.findIndex(s => s.id === id);
-        if (songIndex > -1) playContext(librarySongs, songIndex);
+        const visibleSongs = librarySongs.filter(s => !s.isHidden);
+        const songIndex = visibleSongs.findIndex(s => s.id === id);
+        if (songIndex > -1) {
+            playContext(visibleSongs, songIndex);
+            return;
+        }
+        const fallbackIndex = librarySongs.findIndex(s => s.id === id);
+        if (fallbackIndex > -1) playContext(librarySongs, fallbackIndex);
     };
     
     window.loadPlaylistView = loadPlaylistView;
@@ -2326,19 +2387,12 @@ function initHarmonyTunes() {
         if(mobMixerBtn) { mobMixerBtn.classList.remove('analyzing'); mobMixerBtn.classList.remove('pulsing'); }
 
         if (activeAudio) {
-            const targetAudioSrc = (song.streamUrl && typeof song.streamUrl === 'string' && song.streamUrl.startsWith('http'))
-                ? song.streamUrl
-                : (song.src || song.audioUrl || song.url || song.streamUrl);
+            const targetAudioSrc = resolvePlayableAudioSrc(song);
             
             // Check if upcoming track was pre-buffered on idle deck for 0ms gapless transition
             let usedPrebufferedDeck = false;
             if (nextAudio && nextAudio.src && targetAudioSrc) {
-                let isMatch = false;
-                try {
-                    isMatch = decodeURI(nextAudio.src).endsWith(decodeURI(targetAudioSrc));
-                } catch (_) {
-                    isMatch = nextAudio.src === targetAudioSrc;
-                }
+                const isMatch = isAudioElementMatched(nextAudio, targetAudioSrc);
                 if (isMatch && nextAudio.readyState >= 2) {
                     const prevAudio = activeAudio;
                     activeAudio = nextAudio;
@@ -2351,7 +2405,7 @@ function initHarmonyTunes() {
                 }
             }
 
-            if (!usedPrebufferedDeck && activeAudio.src !== targetAudioSrc) {
+            if (!usedPrebufferedDeck && !isAudioElementMatched(activeAudio, targetAudioSrc)) {
                 activeAudio.src = targetAudioSrc;
             }
             
@@ -3738,9 +3792,15 @@ function initHarmonyTunes() {
                 const row = e.target.closest('tr[data-song-id]');
                 if (!row) return;
                 const songId = row.dataset.songId;
-                const idx = librarySongs.findIndex(s => s.id === songId);
+                const visibleSongs = librarySongs.filter(s => !s.isHidden);
+                const idx = visibleSongs.findIndex(s => s.id === songId);
                 if (idx !== -1) {
-                    playContext(librarySongs, idx);
+                    playContext(visibleSongs, idx);
+                } else {
+                    const fallbackIdx = librarySongs.findIndex(s => s.id === songId);
+                    if (fallbackIdx !== -1) {
+                        playContext(librarySongs, fallbackIdx);
+                    }
                 }
             });
         }
@@ -3780,15 +3840,21 @@ function initHarmonyTunes() {
                         return false;
                     });
                     
-                    if (filtered.length === 0) {
-                        document.getElementById('container-jumpback').innerHTML = '<p style="padding:20px;color:#888;">No results found.</p>';
-                    } else {
-                        document.getElementById('container-jumpback').innerHTML = groupSongsByTitle(filtered).map(group => createGroupCard(group)).join('');
+                    const jumpBackEl = document.getElementById('container-jumpback');
+                    if (jumpBackEl) {
+                        if (filtered.length === 0) {
+                            jumpBackEl.innerHTML = '<p style="padding:20px;color:#888;">No results found.</p>';
+                        } else {
+                            jumpBackEl.innerHTML = groupSongsByTitle(filtered).map(group => createGroupCard(group)).join('');
+                        }
                     }
                     // Hide other sections during search
-                    document.getElementById('leaderboard-section').style.display = query ? 'none' : 'block';
-                    document.getElementById('playlists-section').style.display = query ? 'none' : 'block';
-                    document.getElementById('container-recommended').innerHTML = '';
+                    const leaderboardEl = document.getElementById('leaderboard-section');
+                    if (leaderboardEl) leaderboardEl.style.display = query ? 'none' : 'block';
+                    const playlistsEl = document.getElementById('playlists-section');
+                    if (playlistsEl) playlistsEl.style.display = query ? 'none' : 'block';
+                    const recEl = document.getElementById('container-recommended');
+                    if (recEl) recEl.innerHTML = '';
 
                 }
             }, 300); // ⚡ Bolt: Debounce global search to reduce unnecessary re-renders
@@ -4107,7 +4173,8 @@ function initHarmonyTunes() {
             const toDeck = activeAudio === audioPlayer1 ? 'A' : 'B';
 
             // Load the same song into the new active audio
-            activeAudio.src = song.src;
+            const sameSongSrc = resolvePlayableAudioSrc(song);
+            if (sameSongSrc) activeAudio.src = sameSongSrc;
             
             activeAudio.addEventListener('loadedmetadata', () => {
                 activeAudio.currentTime = block.paddedStart;
@@ -4148,7 +4215,7 @@ function initHarmonyTunes() {
             // ENDLESS QUEUE: Proactively pre-queue recommended track early in lifecycle if upcoming is empty
             const rec = recommendAndAutoQueueNextTrackSync({ excludeCurrent: true });
             if (rec && nextAudio && (!nextAudio.src || nextAudio.src === '')) {
-                const recSrc = rec.src || rec.audioUrl || rec.streamUrl;
+                const recSrc = resolvePlayableAudioSrc(rec);
                 if (recSrc) {
                     preloadedNextSongObj = rec;
                     nextAudio.src = recSrc;
@@ -4159,8 +4226,8 @@ function initHarmonyTunes() {
         }
 
         if (targetSong) {
-            const targetSrc = targetSong.src || targetSong.audioUrl || targetSong.streamUrl;
-            if (targetSrc && nextAudio.src !== targetSrc) {
+            const targetSrc = resolvePlayableAudioSrc(targetSong);
+            if (targetSrc && !isAudioElementMatched(nextAudio, targetSrc)) {
                 preloadedNextSongObj = targetSong;
                 nextAudio.src = targetSrc;
                 nextAudio.preload = 'auto';
@@ -4242,7 +4309,8 @@ function initHarmonyTunes() {
             }
 
             if (preloadedNextSongObj) {
-                nextAudio.src = preloadedNextSongObj.src || preloadedNextSongObj.audioUrl || preloadedNextSongObj.streamUrl;
+                const preloadSrc = resolvePlayableAudioSrc(preloadedNextSongObj);
+                if (preloadSrc) nextAudio.src = preloadSrc;
                 const songMetadata = librarySongsMap.get(preloadedNextSongObj.id);
                 
                 nextAudio.addEventListener('loadedmetadata', () => {
@@ -4274,7 +4342,8 @@ function initHarmonyTunes() {
                 if(nextUserSong) {
                     currentQueue.splice(currentSongIndex + 1, 0, nextUserSong);
                     preloadedNextSongObj = nextUserSong;
-                    nextAudio.src = nextUserSong.src || nextUserSong.audioUrl || nextUserSong.streamUrl;
+                    const userSongSrc = resolvePlayableAudioSrc(nextUserSong);
+                    if (userSongSrc) nextAudio.src = userSongSrc;
                     const meta = librarySongsMap.get(nextUserSong.id);
                     nextAudio.currentTime = meta?.inmixPoint || 15;
                 }
@@ -4287,13 +4356,15 @@ function initHarmonyTunes() {
                     if (recTrack || currentSongIndex + 1 < currentQueue.length) {
                         nextIndex = currentSongIndex + 1;
                         preloadedNextSongObj = currentQueue[nextIndex];
-                        nextAudio.src = preloadedNextSongObj.src || preloadedNextSongObj.audioUrl || preloadedNextSongObj.streamUrl;
+                        const recSrc = resolvePlayableAudioSrc(preloadedNextSongObj);
+                        if (recSrc) nextAudio.src = recSrc;
                     } else {
                         if (typeof backgroundMixxerAI === 'function') backgroundMixxerAI();
                         if (currentSongIndex + 1 < currentQueue.length) {
                             nextIndex = currentSongIndex + 1;
                             preloadedNextSongObj = currentQueue[nextIndex];
-                            nextAudio.src = preloadedNextSongObj.src || preloadedNextSongObj.audioUrl || preloadedNextSongObj.streamUrl;
+                            const bgRecSrc = resolvePlayableAudioSrc(preloadedNextSongObj);
+                            if (bgRecSrc) nextAudio.src = bgRecSrc;
                         } else {
                             isCrossfading = false;
                             setLexiMixingState(false);
@@ -4321,16 +4392,9 @@ function initHarmonyTunes() {
             const songMetadata = librarySongsMap.get(song.id);
             
             // Failsafe: if the song isn't the preloaded one (e.g. user queue inserted), load it
-            let isMatch = false;
-            if (activeAudio.src) {
-                try {
-                    isMatch = decodeURI(activeAudio.src).endsWith(decodeURI(song.src));
-                } catch(e) {
-                    isMatch = activeAudio.src.endsWith(song.src);
-                }
-            }
-            if (!isMatch) {
-                activeAudio.src = song.src;
+            const targetSongSrc = resolvePlayableAudioSrc(song);
+            if (targetSongSrc && !isAudioElementMatched(activeAudio, targetSongSrc)) {
+                activeAudio.src = targetSongSrc;
                 activeAudio.currentTime = songMetadata?.inmixPoint || 15;
             }
             
