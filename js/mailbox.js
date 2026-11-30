@@ -8,6 +8,7 @@
 import { db } from './firebase.js';
 import { collection, getDocs, query, where } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
 import { escapeHTML } from './utils.js';
+import { getActiveSeasonalCoupons, getHolidayCampaignState, validateSeasonalPromoCode } from './holiday-promo.js';
 
 export const DEFAULT_PROMO_CODES = [
     {
@@ -41,8 +42,16 @@ export const DEFAULT_PROMO_CODES = [
 ];
 
 export async function fetchMailboxCoupons() {
-    const list = [...DEFAULT_PROMO_CODES];
-    const seen = new Set(list.map(c => c.code.toUpperCase()));
+    const seasonal = getActiveSeasonalCoupons();
+    const seen = new Set(seasonal.map(c => c.code.toUpperCase()));
+    const list = [...seasonal];
+    for (const def of DEFAULT_PROMO_CODES) {
+        const up = def.code.toUpperCase();
+        if (!seen.has(up)) {
+            seen.add(up);
+            list.push(def);
+        }
+    }
 
     try {
         if (db) {
@@ -81,9 +90,20 @@ export function copyAndApplyCoupon(code) {
         }
     } catch (_) {}
 
-    // Store in localStorage for checkout / cart automatic application
+    // Store in localStorage + sessionStorage for checkout / cart automatic application
     try {
         localStorage.setItem('activePromoCode', cleanCode);
+        const seasonal = validateSeasonalPromoCode(cleanCode);
+        if (seasonal.isSeasonal && seasonal.valid) {
+            sessionStorage.setItem('appliedPromo', cleanCode);
+            sessionStorage.setItem('discountRate', String(seasonal.discountRate));
+        } else {
+            const matchedDef = DEFAULT_PROMO_CODES.find(d => d.code.toUpperCase() === cleanCode);
+            if (matchedDef && matchedDef.discountPercent > 0 && matchedDef.discountPercent <= 50) {
+                sessionStorage.setItem('appliedPromo', cleanCode);
+                sessionStorage.setItem('discountRate', String(matchedDef.discountPercent / 100));
+            }
+        }
     } catch (_) {}
 
     // Dispatch event for active carts
@@ -144,7 +164,7 @@ export function openUserMailboxModal() {
                             Exclusive discount codes sent to your account. Click to copy and automatically apply to your cart.
                         </div>
                         <div id="mailbox-coupons-list">
-                            ${renderCouponCardsHtml(DEFAULT_PROMO_CODES)}
+                            ${renderCouponCardsHtml([...getActiveSeasonalCoupons(), ...DEFAULT_PROMO_CODES])}
                         </div>
                     </div>
                     <div id="mailbox-tab-messages" style="display:none;">
@@ -156,6 +176,18 @@ export function openUserMailboxModal() {
                         </div>
                     </div>
                     <div id="mailbox-tab-announcements" style="display:none;">
+                        ${(() => {
+                            const hs = getHolidayCampaignState();
+                            if (!hs.isActive) return '';
+                            return `
+                        <div style="background:rgba(245,158,11,0.08); border:1px solid rgba(245,158,11,0.35); border-radius:10px; padding:16px; margin-bottom:12px;">
+                            <div style="display:flex; justify-content:space-between; margin-bottom:4px; gap:8px;">
+                                <strong style="color:#fde68a; font-size:0.95rem;">🎁 ${escapeHTML(hs.headline)}</strong>
+                                <span style="color:#fbbf24; font-size:0.75rem; font-weight:700;">${escapeHTML(hs.badgeText)}</span>
+                            </div>
+                            <p style="color:#e2e8f0; font-size:0.85rem; margin:0;">${escapeHTML(hs.subcopy)}</p>
+                        </div>`;
+                        })()}
                         <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:10px; padding:16px; margin-bottom:12px;">
                             <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
                                 <strong style="color:#fff; font-size:0.95rem;">🚀 Dreams TimeSkip Server Milestone</strong>

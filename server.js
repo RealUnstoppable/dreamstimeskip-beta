@@ -12,6 +12,7 @@ import { getExportableAudienceCohort } from "./dist/lib/google-ads-sync.js";
 import { createMedixlyCheckoutSession, handleMedixlyWebhookEvent } from "./backend/medixly-stripe-handler.js";
 import { adminDb, admin, FieldValue } from "./dist/lib/firebase-admin.js";
 import { STRIPE_PRODUCTS, getStripePriceId } from "./js/stripe-config.js";
+import { validateSeasonalPromoCode } from "./js/holiday-promo.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -252,8 +253,7 @@ app.post(["/create-checkout-session", "/api/create-checkout-session"], async (re
         }
       }
 
-      // Frictionless: Apple Pay, Google Pay, Link, and Cards enabled automatically
-      const session = await stripe.checkout.sessions.create({
+      const sessionPayload = {
         mode: "payment",
         customer_email: (email || orderDetails?.email) && (email || orderDetails?.email).includes("@") ? (email || orderDetails?.email) : undefined,
         line_items: lineItems,
@@ -267,7 +267,34 @@ app.post(["/create-checkout-session", "/api/create-checkout-session"], async (re
           cart: JSON.stringify(cart),
           orderDetails: JSON.stringify(orderDetails || {}),
         },
-      });
+      };
+
+      const rawPromo = (orderDetails && orderDetails.appliedPromo ? String(orderDetails.appliedPromo) : "").trim().toUpperCase();
+      if (rawPromo && stripeSecretKey !== "sk_test_mock") {
+        try {
+          const existingPromos = await stripe.promotionCodes.list({ code: rawPromo, active: true, limit: 1 });
+          if (existingPromos && existingPromos.data && existingPromos.data.length > 0) {
+            sessionPayload.discounts = [{ promotion_code: existingPromos.data[0].id }];
+            delete sessionPayload.allow_promotion_codes;
+          } else {
+            const seasonal = validateSeasonalPromoCode(rawPromo);
+            if (seasonal.isSeasonal && seasonal.valid && seasonal.discountPercent > 0) {
+              const coupon = await stripe.coupons.create({
+                percent_off: seasonal.discountPercent,
+                duration: "once",
+                name: `${rawPromo} (${seasonal.discountPercent}% Off)`
+              });
+              sessionPayload.discounts = [{ coupon: coupon.id }];
+              delete sessionPayload.allow_promotion_codes;
+            }
+          }
+        } catch (promoErr) {
+          console.warn("Notice: Skipping automatic Stripe discount attachment:", promoErr.message);
+        }
+      }
+
+      // Frictionless: Apple Pay, Google Pay, Link, and Cards enabled automatically
+      const session = await stripe.checkout.sessions.create(sessionPayload);
 
       return res.json({ url: session.url, sessionId: session.id });
     } catch (err) {

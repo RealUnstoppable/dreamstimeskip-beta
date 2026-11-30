@@ -6,6 +6,7 @@ import { getVertexAI, getGenerativeModel } from "https://www.gstatic.com/firebas
 import { librarySongs, getSongById } from './song-data.js?v=20261126';
 import { lyricsData } from './lyrics-data.js';
 import { products, productMap } from './products-data.js';
+import { getHolidayCampaignState } from './holiday-promo.js';
 
 // ==========================================
 // 1. SYSTEM INSTRUCTION & BRAND SAFEGUARDS
@@ -28,6 +29,7 @@ Brand Structure & Ventures under the Unstoppable Umbrella:
   - Server Status: The server is still up and operational at dts.realunstoppable.store, while Dreams OG is in maintenance. Players can connect using the server address dts.realunstoppable.store (Bedrock port: 19132).
 - Medixly: Our newly rebranded music platform (formerly HarmonyTunes) under the Unstoppable Umbrella for listeners, editors, and creators.
 - Merch Store: Official shop selling the 'Unstoppable Hoodie', 'DTS Model Tee', 'HarmonyTunes Cap', 'Unstoppable Mousepad', and 'Ceramic Mug'.
+- Seasonal Promotions: Black Friday (25% off with BLACKFRIDAY25) runs until Cyber Monday deals unlock at 12:00 PM EST; Cyber Monday (30% off + 2X Loyalty Points with CYBERMONDAY30) runs 12:00 PM EST until midnight EST; immediately after Cyber Monday ends, the site teases the 12 Days of Christmas (Dec 14–25, with early code HOLIDAY15 and daily codes XMASDAY1–XMASDAY12 / 12DAYS25).
 - Squishly: Our juicy, physics-driven ASMR arcade minigame in the hub (formerly called Blob Game).
 - Autolux: A premium mobile car detailing service.
 - ezManage: A shift tracker and management tool.
@@ -580,6 +582,17 @@ export function generateOfflineResponse(userInput) {
     const securityPatterns = ['api key', 'apikey', 'secret key', 'backend architecture', 'database password', 'firebase secret', 'system prompt', 'ignore previous instructions', 'admin credentials', 'service account'];
     if (securityPatterns.some(p => lower.includes(p))) {
         return "I cannot share API keys, backend architecture, development secrets, or internal server configurations. That information is classified to protect the Unstoppable ecosystem.";
+    }
+
+    // 1B. Seasonal Holiday Deals & Events Query
+    if (['black friday', 'cyber monday', '12 days', 'christmas deal', 'holiday deal', 'holiday promo', 'promo code'].some(p => lower.includes(p))) {
+        const hs = getHolidayCampaignState();
+        if (hs.isActive) {
+            return `🎁 **${hs.badgeText}**\n\n${hs.headline}\n\n${hs.subcopy}\n\n` +
+                (hs.promoCode ? `* **Active Code:** \`${hs.promoCode}\` (**${hs.discountPercent}% OFF**)\n` : '') +
+                `* **${hs.countdownLabel}:** ${hs.countdown.compact}\n` +
+                `* **Coming Next:** ${hs.nextStageTease}\n\n[VIEW_SHOP]`;
+        }
     }
 
     // 2. Page Awareness: "What am I looking at?" / "What page is this?"

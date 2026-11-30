@@ -37,6 +37,7 @@
     <link rel="stylesheet" href="/css/style.css?v=1795497163691">
     <link rel="stylesheet" href="/css/themes.css?v=1795497163691">
     <link rel="stylesheet" href="/css/chatbot.css?v=1795497163691_v3">
+    <link rel="stylesheet" href="/css/holiday-promo.css">
 
     <style>
         /* --- START: Pre-register Bottom Tray Styles --- */
@@ -1405,7 +1406,12 @@
                 <div class="powered-by reveal">
                     <span>Powered by Unstoppable AI</span>
                 </div>
+                <div id="hero-holiday-pill-mount" data-holiday-promo data-holiday-variant="hero-pill"></div>
             </div>
+        </section>
+
+        <section id="holiday-hub" aria-label="Seasonal Deals and 12 Days of Christmas">
+            <div id="hub-holiday-promo-mount" data-holiday-promo data-holiday-variant="full" data-holiday-cta-href="store.html" data-holiday-cta-label="Shop Holiday Deals &rarr;"></div>
         </section>
 
         <!-- AD_SLOT_START -->
@@ -1582,7 +1588,7 @@
 
             <section id="dts" class="brand-section">
                 <div class="section-background" style="background-image: url('/images/image4.jpg'); overflow: hidden;">
-                    <video autoplay muted loop playsinline poster="/images/image4.jpg" class="dts-bg-video" style="position: absolute; top: 50%; left: 50%; width: 100vw; height: 56.25vw; min-height: 100vh; min-width: 177.77vh; transform: translate(-50%, -50%); object-fit: cover; pointer-events: none; z-index: 0;">
+                    <video autoplay muted loop playsinline preload="metadata" poster="/images/image4.jpg" class="dts-bg-video" style="position: absolute; top: 50%; left: 50%; width: 100vw; height: 56.25vw; min-height: 100vh; min-width: 177.77vh; transform: translate(-50%, -50%); object-fit: cover; pointer-events: none; z-index: 0;">
                         <source src="/video/dreams-trailer.mp4?v=1795497163691" type="video/mp4">
                     </video>
                 </div>
@@ -1691,6 +1697,7 @@
     </script>
     <script type="module" src="/js/script.js?v=1795497163691"></script>
     <script type="module" src="/js/chatbot.js?v=1795497163691_v2"></script>
+    <script type="module" src="/js/holiday-promo.js"></script>
 
 
     <script>
@@ -1918,7 +1925,7 @@
             <button class="mc-modal-close" id="close-trailer-btn" aria-label="Close trailer dialog">&times;</button>
         </div>
         <div class="mc-modal-body">
-            <video id="modal-video" controls preload="auto" playsinline>
+            <video id="modal-video" controls preload="none" playsinline>
                 <source src="/video/dreams-trailer.mp4?v=1795497163691" type="video/mp4">
                 Your browser does not support the video tag.
             </video>

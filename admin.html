@@ -1433,9 +1433,13 @@
 
         // Default Stripe-implemented promo codes across DTS and Unstoppable Shop
         const DEFAULT_STRIPE_PROMO_CODES = [
+            { code: 'BLACKFRIDAY25', discount: 25, active: true, source: 'stripe', description: 'Black Friday Storewide Sale (25% Off)' },
+            { code: 'CYBERMONDAY30', discount: 30, active: true, source: 'stripe', description: 'Cyber Monday Flash Sale (Starts 12 PM EST — 30% Off)' },
+            { code: 'HOLIDAY15', discount: 15, active: true, source: 'stripe', description: '12 Days of Christmas Teaser Early-Bird (15% Off)' },
+            { code: '12DAYS25', discount: 25, active: true, source: 'stripe', description: '12 Days of Christmas Storewide Pass (25% Off)' },
             { code: 'TEST10', discount: 10, active: true, source: 'stripe', description: 'Stripe Test Card Promo (Card 4242...)' },
             { code: 'DTS10', discount: 10, active: true, source: 'stripe', description: 'Dreams TimeSkip Community Promo' },
-            { code: 'SUMMER20', discount: 20, active: true, source: 'stripe', description: 'Seasonal Summer Launch Promo' },
+            { code: 'SUMMER20', discount: 20, active: true, source: 'stripe', description: 'Seasonal Archive Promo' },
             { code: 'UNSTOPPABLE', discount: 15, active: true, source: 'stripe', description: 'Unstoppable VIP Member Promo' }
         ];
 

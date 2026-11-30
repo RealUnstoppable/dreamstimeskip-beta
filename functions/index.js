@@ -16,6 +16,10 @@ if (!stripeKey) {
 const endpointSecret = process.env.STRIPE_WEBHOOK_SECRET;
 
 async function authenticateRequest(req, res, adminInstance = admin) {
+  if (req.method === "OPTIONS") {
+    res.status(204).send("");
+    return null;
+  }
   if (req.method !== "POST") {
     res.status(405).send("Method Not Allowed");
     return null;
@@ -171,9 +175,13 @@ exports.adminAction = onRequest((req, res) => {
 
         // Seed default implemented Stripe promo codes if not already present
         const defaultStripeCodes = [
+          {code: "BLACKFRIDAY25", discount: 25, active: true, source: "stripe", description: "Black Friday Storewide Sale (25% Off)"},
+          {code: "CYBERMONDAY30", discount: 30, active: true, source: "stripe", description: "Cyber Monday Flash Sale (Starts 12 PM EST — 30% Off)"},
+          {code: "HOLIDAY15", discount: 15, active: true, source: "stripe", description: "12 Days of Christmas Teaser Early-Bird (15% Off)"},
+          {code: "12DAYS25", discount: 25, active: true, source: "stripe", description: "12 Days of Christmas Storewide Pass (25% Off)"},
           {code: "TEST10", discount: 10, active: true, source: "stripe", description: "Stripe Test Card Promo (10% Off)"},
           {code: "DTS10", discount: 10, active: true, source: "stripe", description: "Dreams TimeSkip Community Promo (10% Off)"},
-          {code: "SUMMER20", discount: 20, active: true, source: "stripe", description: "Summer Seasonal Promo (20% Off)"},
+          {code: "SUMMER20", discount: 20, active: true, source: "stripe", description: "Seasonal Archive Promo (20% Off)"},
           {code: "UNSTOPPABLE", discount: 15, active: true, source: "stripe", description: "Unstoppable Member Promo (15% Off)"},
         ];
 
@@ -448,6 +456,42 @@ function getCatalogPriceId(productId, isLiveMode) {
   return isLiveMode ? item.live : item.test;
 }
 
+function getSeasonalPromoDiscountPercentServer(rawCode, now = new Date()) {
+  const code = String(rawCode || "").trim().toUpperCase();
+  if (!code) return 0;
+
+  // Resolve current EST (UTC-5) calendar year and milestone boundaries
+  const est = new Date(now.getTime() - 5 * 3600 * 1000);
+  const year = est.getUTCFullYear();
+  const nov1Day = new Date(Date.UTC(year, 10, 1)).getUTCDay();
+  const thanksgivingDay = 1 + ((4 - nov1Day + 7) % 7) + 21;
+
+  const bfStart = Date.UTC(year, 10, thanksgivingDay + 1, 5, 0, 0);
+  const cmStart = Date.UTC(year, 10, thanksgivingDay + 4, 17, 0, 0); // 12:00 PM EST
+  const cmEnd = Date.UTC(year, 10, thanksgivingDay + 5, 5, 0, 0);   // Midnight EST
+  const xmasStart = Date.UTC(year, 11, 14, 5, 0, 0);
+  const xmasEnd = Date.UTC(year, 11, 26, 5, 0, 0);
+  const nowMs = now.getTime();
+
+  if (code === "BLACKFRIDAY25" && nowMs >= bfStart && nowMs < cmStart) return 25;
+  if ((code === "CYBERMONDAY30" || code === "CYBER30") && nowMs >= cmStart && nowMs < cmEnd) return 30;
+  if (code === "HOLIDAY15" && nowMs >= cmEnd && nowMs < xmasEnd) return 15;
+  if (code === "12DAYS25" && nowMs >= xmasStart && nowMs < xmasEnd) return 25;
+
+  const m = code.match(/^XMASDAY(\d{1,2})$/);
+  if (m && nowMs >= xmasStart && nowMs < xmasEnd) {
+    const dayNum = parseInt(m[1], 10);
+    const currentDay = Math.min(12, Math.max(1, Math.floor((nowMs - xmasStart) / 86400000) + 1));
+    if (dayNum >= 1 && dayNum <= currentDay) {
+      if (dayNum <= 3) return 20;
+      if (dayNum <= 7) return 25;
+      if (dayNum <= 11) return 30;
+      return 35;
+    }
+  }
+  return 0;
+}
+
 exports.createCheckoutSession = onRequest((req, res) => {
   cors(req, res, async () => {
     if (req.method !== "POST") {
@@ -565,6 +609,30 @@ exports.createCheckoutSession = onRequest((req, res) => {
             orderDetails: JSON.stringify(orderDetails || {}),
           },
         };
+
+        const rawPromo = (orderDetails && orderDetails.appliedPromo ? String(orderDetails.appliedPromo) : "").trim().toUpperCase();
+        if (rawPromo && stripe && typeof stripe.promotionCodes?.list === "function") {
+          try {
+            const existingPromos = await stripe.promotionCodes.list({code: rawPromo, active: true, limit: 1});
+            if (existingPromos && existingPromos.data && existingPromos.data.length > 0) {
+              sessionConfig.discounts = [{promotion_code: existingPromos.data[0].id}];
+              delete sessionConfig.allow_promotion_codes;
+            } else {
+              const pct = getSeasonalPromoDiscountPercentServer(rawPromo);
+              if (pct > 0 && typeof stripe.coupons?.create === "function") {
+                const coupon = await stripe.coupons.create({
+                  percent_off: pct,
+                  duration: "once",
+                  name: `${rawPromo} (${pct}% Off)`,
+                });
+                sessionConfig.discounts = [{coupon: coupon.id}];
+                delete sessionConfig.allow_promotion_codes;
+              }
+            }
+          } catch (promoErr) {
+            console.warn("Manager info: Skipping Stripe discount lookup:", promoErr.message);
+          }
+        }
       } else if (project === "medixly") {
         const normTier = (plan || "premium").toLowerCase();
         const tierTitle = normTier === "ultra" ? "Ultra" : "Premium";
@@ -1283,8 +1351,11 @@ exports.processOrderTransaction = onRequest((req, res) => {
 
 
 // 📅 Daily Check-in Rewards
-exports.claimDailyCheckIn = onRequest((req, res) => {
+exports.claimDailyCheckIn = onRequest({ cors: true, invoker: "public" }, (req, res) => {
   cors(req, res, async () => {
+    if (req.method === "OPTIONS") {
+      return res.status(204).send("");
+    }
     if (req.method !== "POST") {
       return res.status(405).send("Method Not Allowed");
     }
@@ -1669,4 +1740,87 @@ exports.processUploadedSong = onDocumentCreated("artist_tracks/{trackId}", async
             fs.unlinkSync(tempFilePath);
         }
     }
+});
+
+// 📊 First-Party Telemetry Ingest
+exports.telemetry = onRequest({ cors: true, invoker: "public" }, (req, res) => {
+  cors(req, res, async () => {
+    if (req.method === "OPTIONS") {
+      return res.status(204).send("");
+    }
+    if (req.method !== "POST") {
+      return res.status(405).send("Method Not Allowed");
+    }
+
+    try {
+      const payload = req.body || {};
+      const uid = ((payload.uid || "guest").toString()).trim();
+      const sessionId = ((payload.sessionId || "sess_" + Date.now()).toString()).trim();
+      const events = Array.isArray(payload.events) ? payload.events : [];
+
+      const db = admin.firestore();
+      const batch = db.batch();
+
+      if (uid && uid !== "guest") {
+        const userRef = db.collection("users").doc(uid);
+        batch.set(userRef, {
+          lastSeenAt: admin.firestore.FieldValue.serverTimestamp(),
+          totalEvents: admin.firestore.FieldValue.increment(events.length),
+        }, { merge: true });
+      }
+
+      const sessionRef = db.collection("sessions").doc(sessionId);
+      batch.set(sessionRef, {
+        sessionId,
+        uid,
+        lastSeenAt: admin.firestore.FieldValue.serverTimestamp(),
+        environment: payload.environment || {},
+        attribution: payload.attribution || {},
+      }, { merge: true });
+
+      if (events.length > 0) {
+        const batchRef = sessionRef.collection("eventBatches").doc();
+        batch.set(batchRef, {
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          eventCount: events.length,
+          events,
+        });
+      }
+
+      await batch.commit();
+      return res.status(200).json({ success: true, processedEvents: events.length });
+    } catch (err) {
+      console.error("Telemetry Ingest Error:", err);
+      return res.status(500).json({ error: err.message });
+    }
+  });
+});
+
+// 🔒 Consent Record
+exports.consent = onRequest({ cors: true, invoker: "public" }, (req, res) => {
+  cors(req, res, async () => {
+    if (req.method === "OPTIONS") {
+      return res.status(204).send("");
+    }
+    if (req.method !== "POST") {
+      return res.status(405).send("Method Not Allowed");
+    }
+
+    try {
+      const { uid, consentState } = req.body || {};
+      if (uid && uid !== "guest" && consentState) {
+        const db = admin.firestore();
+        await db.collection("users").doc(uid).set({
+          consentState: {
+            ...consentState,
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          }
+        }, { merge: true });
+      }
+      return res.status(200).json({ success: true });
+    } catch (err) {
+      console.error("Consent Record Error:", err);
+      return res.status(500).json({ error: err.message });
+    }
+  });
 });

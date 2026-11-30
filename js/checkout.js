@@ -6,6 +6,7 @@ import { products, productMap, registerDynamicProduct, setDynamicProducts } from
 import { calculateCartSummary } from './cart-utils.js';
 import { escapeHTML, getCachedUserProfile } from "./utils.js";
 import { generateProductCardHtml } from './ui-utils.js';
+import { validateSeasonalPromoCode, getLoyaltyPointsMultiplier, mountHolidayPromo } from './holiday-promo.js';
 
 let currentUser = null;
 let userCart = {};
@@ -176,13 +177,15 @@ function renderCheckoutPage() {
                     }).join('')}
                 </div>
                 
-                <div class="form-group" style="margin-top: 25px;">
+                <div id="checkout-holiday-promo-mount" style="margin-top: 20px;"></div>
+
+                <div class="form-group" style="margin-top: 16px;">
                     <label for="promo-code" style="font-size: 0.9rem;">Promo Code</label>
                     <div style="display: flex; gap: 10px;">
-                        <input type="text" id="promo-code" placeholder="e.g. DTS10" style="flex: 1; padding: 10px; background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; color: #fff;">
+                        <input type="text" id="promo-code" value="${escapeHTML(appliedPromo)}" placeholder="e.g. BLACKFRIDAY25" style="flex: 1; padding: 10px; background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; color: #fff;">
                         <button type="button" id="apply-promo-btn" style="padding: 10px 18px; background: var(--accent-color, #2563EB); color: white; border: none; border-radius: 8px; font-weight: 600; cursor: pointer;">Apply</button>
                     </div>
-                    <small id="promo-message" class="promo-message-text" style="display:block; margin-top:6px; font-weight:500;"></small>
+                    <small id="promo-message" class="promo-message-text" style="display:block; margin-top:6px; font-weight:500;${appliedPromo && discount > 0 ? ' color: var(--accent-green, #10b981);' : ''}">${appliedPromo && discount > 0 ? `✓ ${escapeHTML(appliedPromo)} applied (${Math.round(discount * 100)}% off)!` : ''}</small>
                 </div>
 
                 ${(window.userPointsBalance && window.userPointsBalance > 0) ? `
@@ -209,7 +212,7 @@ function renderCheckoutPage() {
                     <div class="summary-calc-total">
                         <span>Total</span> <span id="summary-total">$${total.toFixed(2)}</span>
                     </div>
-                    <div style="margin-top: 15px; font-size: 0.88rem; color: #60a5fa; text-align: center; font-weight: 600;" id="summary-points">✨ You will earn ${Math.floor(subtotal * 10)} Unstoppable Points with this order!</div>
+                    <div style="margin-top: 15px; font-size: 0.88rem; color: #60a5fa; text-align: center; font-weight: 600;" id="summary-points">✨ You will earn ${Math.floor((subtotal - discountAmount) * 10 * getLoyaltyPointsMultiplier())} Unstoppable Points with this order${getLoyaltyPointsMultiplier() > 1 ? ` (${getLoyaltyPointsMultiplier()}X Holiday Bonus!)` : '!'}</div>
                 </div>
 
                 <div class="trust-badges-row">
@@ -268,21 +271,67 @@ function renderCheckoutPage() {
             btn.title = 'Processing your request...';
 
             try {
-                const promoRef = doc(db, 'promo_codes', code);
-                const promoSnap = await getDoc(promoRef);
-                if (promoSnap.exists()) {
-                    const promoData = promoSnap.data();
-                    if (promoData.active) {
-                        discount = promoData.discount / 100;
-                        appliedPromo = code;
-                        msgEl.textContent = `${promoData.discount}% discount applied!`;
-                        msgEl.style.color = 'var(--accent-green, #10b981)';
+                let matchedDiscount = 0;
+                let matchedMessage = '';
+
+                const seasonal = validateSeasonalPromoCode(code);
+                if (seasonal.isSeasonal) {
+                    if (seasonal.valid) {
+                        matchedDiscount = seasonal.discountRate;
+                        matchedMessage = `✓ ${seasonal.reason}`;
                     } else {
                         discount = 0;
                         appliedPromo = '';
-                        msgEl.textContent = 'Promo code is inactive.';
+                        try {
+                            sessionStorage.removeItem('appliedPromo');
+                            sessionStorage.removeItem('discountRate');
+                        } catch (_) {}
+                        msgEl.textContent = seasonal.reason;
                         msgEl.style.color = 'var(--accent-red, #ef4444)';
+                        updateSummaryUI();
+                        return;
                     }
+                }
+
+                if (matchedDiscount === 0) {
+                    if (code === 'STAY10DTS' || code === 'STAY10VIP' || code === 'DTS10' || code === 'WELCOME10' || code === 'TEST10') {
+                        matchedDiscount = 0.10;
+                    } else if (code === 'UNSTOPPABLE') {
+                        matchedDiscount = 0.15;
+                    } else if (code === 'UNSTOPPABLE20' || code === 'VIP20' || code === 'SUMMER20') {
+                        matchedDiscount = 0.20;
+                    } else if (code === 'VIP25') {
+                        matchedDiscount = 0.25;
+                    }
+                }
+
+                if (matchedDiscount === 0) {
+                    const promoRef = doc(db, 'promo_codes', code);
+                    const promoSnap = await getDoc(promoRef);
+                    if (promoSnap.exists()) {
+                        const promoData = promoSnap.data();
+                        if (promoData.active && typeof promoData.discount === 'number') {
+                            matchedDiscount = promoData.discount / 100;
+                        } else {
+                            discount = 0;
+                            appliedPromo = '';
+                            msgEl.textContent = 'Promo code is inactive.';
+                            msgEl.style.color = 'var(--accent-red, #ef4444)';
+                            updateSummaryUI();
+                            return;
+                        }
+                    }
+                }
+
+                if (matchedDiscount > 0) {
+                    discount = matchedDiscount;
+                    appliedPromo = code;
+                    try {
+                        sessionStorage.setItem('appliedPromo', code);
+                        sessionStorage.setItem('discountRate', matchedDiscount.toString());
+                    } catch (_) {}
+                    msgEl.textContent = matchedMessage || `${Math.round(matchedDiscount * 100)}% discount applied!`;
+                    msgEl.style.color = 'var(--accent-green, #10b981)';
                 } else {
                     discount = 0;
                     appliedPromo = '';
@@ -301,6 +350,21 @@ function renderCheckoutPage() {
                 btn.removeAttribute('title');
             }
             updateSummaryUI();
+        });
+    }
+
+    const checkoutHolidayMount = document.getElementById('checkout-holiday-promo-mount');
+    if (checkoutHolidayMount) {
+        mountHolidayPromo(checkoutHolidayMount, {
+            variant: 'inline',
+            onApplyInline: (code) => {
+                const input = document.getElementById('promo-code');
+                const applyBtn = document.getElementById('apply-promo-btn');
+                if (input && applyBtn) {
+                    input.value = code;
+                    applyBtn.click();
+                }
+            }
         });
     }
 
@@ -359,7 +423,10 @@ function updateSummaryUI() {
     if (totalEl) totalEl.textContent = `$${total.toFixed(2)}`;
 
     const pointsEl = document.getElementById('summary-points');
-    if (pointsEl) pointsEl.textContent = `✨ You will earn ${Math.floor(subtotalAfterDiscount * 10)} Unstoppable Points with this order!`;
+    const multiplier = getLoyaltyPointsMultiplier();
+    if (pointsEl) {
+        pointsEl.textContent = `✨ You will earn ${Math.floor(subtotalAfterDiscount * 10 * multiplier)} Unstoppable Points with this order${multiplier > 1 ? ` (${multiplier}X Holiday Bonus!)` : '!'}`;
+    }
 }
 
 
@@ -558,7 +625,7 @@ export async function handleStripeCheckout(e) {
                 shippingInfo,
                 appliedPromo,
                 pointsRedeemed: pointsToRedeem,
-                earnedPoints: Math.floor(subtotalAfterDiscount * 10)
+                earnedPoints: Math.floor(subtotalAfterDiscount * 10 * getLoyaltyPointsMultiplier())
             });
             window.location.href = '/success.html';
         }
@@ -616,7 +683,7 @@ export async function handlePlaceOrder(e) {
         shippingInfo: shippingInfo,
         appliedPromo: appliedPromo,
         pointsRedeemed: pointsToRedeem,
-        earnedPoints: Math.floor(subtotalAfterDiscount * 10)
+        earnedPoints: Math.floor(subtotalAfterDiscount * 10 * getLoyaltyPointsMultiplier())
     };
 
     try {
@@ -752,6 +819,31 @@ onAuthStateChanged(auth, async (user) => {
             } catch (_) {}
         }
     }
+
+    // Restore previously applied promo code from cart / Mailbox / Holiday Banner
+    try {
+        const storedPromo = (sessionStorage.getItem('appliedPromo') || localStorage.getItem('activePromoCode') || '').trim().toUpperCase();
+        const storedRate = parseFloat(sessionStorage.getItem('discountRate') || '0') || 0;
+        if (storedPromo) {
+            const seasonal = validateSeasonalPromoCode(storedPromo);
+            if (seasonal.isSeasonal) {
+                if (seasonal.valid) {
+                    appliedPromo = storedPromo;
+                    discount = seasonal.discountRate;
+                    sessionStorage.setItem('appliedPromo', storedPromo);
+                    sessionStorage.setItem('discountRate', String(seasonal.discountRate));
+                } else {
+                    appliedPromo = '';
+                    discount = 0;
+                    sessionStorage.removeItem('appliedPromo');
+                    sessionStorage.removeItem('discountRate');
+                }
+            } else if (storedRate > 0) {
+                appliedPromo = storedPromo;
+                discount = storedRate;
+            }
+        }
+    } catch (_) {}
 
     renderCheckoutPage();
 });

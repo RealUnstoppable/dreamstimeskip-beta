@@ -8,6 +8,7 @@ import './ads.js';
 import './chatbot.js?v=20260925';
 import { initCookieConsent } from './cookie-consent.js';
 import { openUserMailboxModal } from './mailbox.js';
+import { getHolidayCampaignState } from './holiday-promo.js';
 
 let notificationUnsubscribe = null;
 
@@ -27,6 +28,30 @@ export const markNotificationAsReadLocally = (id) => {
         localStorage.setItem('read_notification_ids', JSON.stringify(Array.from(set)));
     } catch (_) {}
 };
+
+function getPreloadedNotifications() {
+    const items = [];
+    try {
+        const hs = getHolidayCampaignState();
+        if (hs && hs.isActive) {
+            const notifId = hs.dayNumber > 0
+                ? `pre-holiday-${hs.phase}-day${hs.dayNumber}-${hs.year}`
+                : `pre-holiday-${hs.phase}-${hs.year}`;
+            items.push({
+                id: notifId,
+                title: `🎁 ${hs.badgeText}`,
+                message: hs.promoCode
+                    ? `${hs.headline} — Code: ${hs.promoCode} (${hs.discountPercent}% off).`
+                    : hs.headline,
+                link: 'store.html#holiday-deals',
+                type: 'reward',
+                isRead: false,
+                preloaded: true
+            });
+        }
+    } catch (_) {}
+    return [...items, ...PRELOADED_NOTIFICATIONS];
+}
 
 // Preloaded / fallback notifications shown when none from Firebase
 const PRELOADED_NOTIFICATIONS = [
@@ -691,8 +716,9 @@ function attachNotificationEvents() {
     });
 
     // Load preloaded notifications immediately
-    renderNotifications(PRELOADED_NOTIFICATIONS);
-    const initialUnread = (PRELOADED_NOTIFICATIONS || []).filter(n => !getReadNotificationIds().has(n.id)).length;
+    const preloaded = getPreloadedNotifications();
+    renderNotifications(preloaded);
+    const initialUnread = (preloaded || []).filter(n => !getReadNotificationIds().has(n.id)).length;
     updateNotificationBadge(initialUnread);
 }
 
@@ -796,6 +822,19 @@ function updateAuthLink() {
     const authLink = document.getElementById('auth-link');
     if (!authLink) return;
 
+    // Immediate synchronous check for fast auth link hydration without flicker
+    try {
+        const cachedKeys = Object.keys(sessionStorage).filter(k => k.startsWith('profile_'));
+        if (cachedKeys.length > 0) {
+            const cachedRaw = sessionStorage.getItem(cachedKeys[0]);
+            if (cachedRaw) {
+                const cachedData = JSON.parse(cachedRaw);
+                authLink.href = cachedData.isAdmin ? 'admin.html' : 'account.html';
+                authLink.textContent = "My Account";
+            }
+        }
+    } catch (_) {}
+
     onAuthStateChanged(auth, async (user) => {
         if (user) {
             try {
@@ -809,7 +848,7 @@ function updateAuthLink() {
                         const merged = [...notifications];
                         // ⚡ Bolt: O(1) Set lookup replaces O(N) merged.find()
                         const mergedIds = new Set(merged.map(n => n.id));
-                        PRELOADED_NOTIFICATIONS.forEach(pre => {
+                        getPreloadedNotifications().forEach(pre => {
                             if (!mergedIds.has(pre.id)) merged.push(pre);
                         });
                         renderNotifications(merged);

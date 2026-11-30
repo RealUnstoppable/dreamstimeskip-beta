@@ -14,6 +14,7 @@
 
     <link rel="stylesheet" href="/css/style.css">
     <link rel="stylesheet" href="/css/themes.css">
+    <link rel="stylesheet" href="/css/holiday-promo.css">
 
     <style>
         /* Detailing Specific Styles */
@@ -206,6 +207,10 @@
             </div>
         </section>
 
+        <section style="max-width: 1200px; margin: 32px auto 0; padding: 0 20px;" aria-label="Seasonal Auto Spa Offers">
+            <div id="detailing-holiday-promo-mount" data-holiday-promo data-holiday-variant="compact" data-holiday-cta-href="#booking" data-holiday-cta-label="Book Holiday Detailing &rarr;"></div>
+        </section>
+
         <section class="services-grid" id="services">
             <div class="service-card reveal">
                 <h3>The Refresh</h3>
@@ -341,12 +346,21 @@
     </script>
 
     <script type="module" src="/js/newsletter.js"></script>
+    <script type="module" src="/js/holiday-promo.js"></script>
     <script src="/js/script.js"></script>
 
     <script type="module">
         // --- Functional Logic for Booking ---
-        import { db } from './js/auth.js';
-        import { collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
+        import { db, auth } from './js/auth.js';
+        import { collection, addDoc, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
+
+        // Set minimum appointment date/time
+        const apptTimeInput = document.getElementById('appointment-time');
+        if (apptTimeInput) {
+            const now = new Date();
+            now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+            apptTimeInput.min = now.toISOString().slice(0, 16);
+        }
 
         // Helper to pre-select service from buttons
         window.selectService = function(value) {
@@ -363,29 +377,43 @@
             const btn = bookingForm.querySelector('button');
             btn.disabled = true;
             btn.textContent = "Processing...";
+            statusMsg.textContent = "";
 
+            const requestedDate = document.getElementById('appointment-time').value;
+            const apptMs = new Date(requestedDate).getTime();
+            if (isNaN(apptMs) || apptMs < Date.now()) {
+                statusMsg.textContent = "Error: Please select a future date and time for your appointment.";
+                statusMsg.style.color = "var(--accent-red)";
+                btn.disabled = false;
+                btn.textContent = "Confirm Booking Request";
+                return;
+            }
+
+            const currentUserId = auth && auth.currentUser ? auth.currentUser.uid : "guest";
             const formData = {
-                name: document.getElementById('client-name').value,
-                phone: document.getElementById('client-phone').value,
-                email: document.getElementById('client-email').value,
+                userId: currentUserId,
+                customerName: document.getElementById('client-name').value,
+                customerPhone: document.getElementById('client-phone').value,
+                customerEmail: document.getElementById('client-email').value,
                 vehicle: document.getElementById('vehicle-model').value,
                 service: document.getElementById('service-select').value,
-                requestedDate: document.getElementById('appointment-time').value,
+                appointmentDate: requestedDate,
                 notes: document.getElementById('notes').value,
-                status: 'New',
-                timestamp: serverTimestamp()
+                status: 'pending',
+                source: 'detailing_page',
+                createdAt: serverTimestamp()
             };
 
             try {
-                // Save to 'detailing_requests' collection in your existing Firestore
-                await addDoc(collection(db, "detailing_requests"), formData);
+                // Save to 'bookings' collection so it integrates with User Dashboard and Admin Operations
+                await addDoc(collection(db, "bookings"), formData);
                 
-                statusMsg.textContent = "Request received! We will contact you shortly to confirm.";
+                statusMsg.textContent = "Booking request received! " + (currentUserId !== "guest" ? "View it in your Account Dashboard." : "We will contact you shortly to confirm.");
                 statusMsg.style.color = "var(--accent-green)";
                 bookingForm.reset();
             } catch (error) {
                 console.error("Booking Error: ", error);
-                statusMsg.textContent = "Error submitting request. Please try calling us directly.";
+                statusMsg.textContent = "Error submitting request: " + error.message;
                 statusMsg.style.color = "var(--accent-red)";
             } finally {
                 btn.disabled = false;

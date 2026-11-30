@@ -4,6 +4,7 @@ import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.1/fi
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
 import { productMap, products, getProductPricing } from './products.js';
 import { escapeHTML } from './utils.js';
+import { validateSeasonalPromoCode, mountHolidayPromo, getHolidayCampaignState } from './holiday-promo.js';
 
 let currentUser = null;
 let cart = {};
@@ -58,12 +59,26 @@ export function loadCartFromStorage() {
         } catch (_) {}
     }
 
+    appliedPromoCode = '';
+    discountRate = 0;
     try {
         const storedPromo = sessionStorage.getItem('appliedPromo');
         const storedDiscount = sessionStorage.getItem('discountRate');
         if (storedPromo && storedDiscount) {
-            appliedPromoCode = storedPromo;
-            discountRate = parseFloat(storedDiscount) || 0;
+            const cleanStored = storedPromo.trim().toUpperCase();
+            const seasonal = validateSeasonalPromoCode(cleanStored);
+            if (seasonal.isSeasonal) {
+                if (seasonal.valid) {
+                    appliedPromoCode = cleanStored;
+                    discountRate = seasonal.discountRate;
+                } else {
+                    sessionStorage.removeItem('appliedPromo');
+                    sessionStorage.removeItem('discountRate');
+                }
+            } else {
+                appliedPromoCode = cleanStored;
+                discountRate = parseFloat(storedDiscount) || 0;
+            }
         }
     } catch (_) {}
 
@@ -233,10 +248,15 @@ export function renderCart() {
     if (mobileStickyTotalEl) mobileStickyTotalEl.textContent = `$${total.toFixed(2)}`;
 
     if (summaryDiscountRow && summaryDiscountEl) {
+        const promoFeedbackEl = getEl('cart-promo-feedback');
         if (discountRate > 0) {
             summaryDiscountRow.style.display = 'flex';
             summaryDiscountEl.textContent = `-$${discountAmount.toFixed(2)}`;
             if (discountCodeTag) discountCodeTag.textContent = appliedPromoCode ? ` (${escapeHTML(appliedPromoCode)})` : '';
+            if (promoFeedbackEl && !promoFeedbackEl.textContent.trim() && appliedPromoCode) {
+                promoFeedbackEl.className = 'cart-promo-feedback success';
+                promoFeedbackEl.textContent = `✓ Promo code ${escapeHTML(appliedPromoCode)} applied (${Math.round(discountRate * 100)}% off)!`;
+            }
         } else {
             summaryDiscountRow.style.display = 'none';
         }
@@ -308,12 +328,42 @@ export async function handleApplyPromo(code) {
 
     try {
         let foundDiscount = 0;
+        let seasonalFeedback = '';
+
+        // 0. Check time-gated seasonal campaign promo codes
+        const seasonal = validateSeasonalPromoCode(cleanCode);
+        if (seasonal.isSeasonal) {
+            if (seasonal.valid) {
+                foundDiscount = seasonal.discountRate;
+                seasonalFeedback = seasonal.reason;
+            } else {
+                discountRate = 0;
+                appliedPromoCode = '';
+                try {
+                    sessionStorage.removeItem('appliedPromo');
+                    sessionStorage.removeItem('discountRate');
+                } catch (_) {}
+
+                if (promoFeedbackEl) {
+                    promoFeedbackEl.className = 'cart-promo-feedback error';
+                    promoFeedbackEl.textContent = seasonal.reason;
+                }
+                renderCart();
+                return false;
+            }
+        }
 
         // 1. Check known built-in ecosystem codes
-        if (cleanCode === 'STAY10DTS' || cleanCode === 'STAY10VIP' || cleanCode === 'DTS10') {
-            foundDiscount = 0.10;
-        } else if (cleanCode === 'UNSTOPPABLE20' || cleanCode === 'VIP20') {
-            foundDiscount = 0.20;
+        if (foundDiscount === 0) {
+            if (cleanCode === 'STAY10DTS' || cleanCode === 'STAY10VIP' || cleanCode === 'DTS10' || cleanCode === 'WELCOME10' || cleanCode === 'TEST10') {
+                foundDiscount = 0.10;
+            } else if (cleanCode === 'UNSTOPPABLE') {
+                foundDiscount = 0.15;
+            } else if (cleanCode === 'UNSTOPPABLE20' || cleanCode === 'VIP20' || cleanCode === 'SUMMER20') {
+                foundDiscount = 0.20;
+            } else if (cleanCode === 'VIP25') {
+                foundDiscount = 0.25;
+            }
         }
 
         // 2. Query Firestore if db is reachable and code not already matched
@@ -342,7 +392,9 @@ export async function handleApplyPromo(code) {
 
             if (promoFeedbackEl) {
                 promoFeedbackEl.className = 'cart-promo-feedback success';
-                promoFeedbackEl.textContent = `✓ Promo code ${escapeHTML(cleanCode)} applied (${Math.round(foundDiscount * 100)}% off)!`;
+                promoFeedbackEl.textContent = seasonalFeedback
+                    ? `✓ ${seasonalFeedback}`
+                    : `✓ Promo code ${escapeHTML(cleanCode)} applied (${Math.round(foundDiscount * 100)}% off)!`;
             }
             renderCart();
             return true;
@@ -441,6 +493,43 @@ export function initCartPage() {
     loadCartFromStorage();
     setupCartEventListeners();
     renderCart();
+
+    const holidayMount = getEl('cart-holiday-promo-mount');
+    if (holidayMount) {
+        mountHolidayPromo(holidayMount, {
+            variant: 'inline',
+            onApplyInline: (code) => {
+                const promoInput = getEl('cart-promo-input');
+                if (promoInput) promoInput.value = code;
+                handleApplyPromo(code);
+            }
+        });
+    }
+
+    // Auto-apply saved code from Mailbox or Holiday Banner if none is currently applied
+    try {
+        const savedCode = localStorage.getItem('activePromoCode');
+        if (savedCode && !appliedPromoCode) {
+            const promoInput = getEl('cart-promo-input');
+            if (promoInput) promoInput.value = savedCode;
+            handleApplyPromo(savedCode);
+        } else if (appliedPromoCode) {
+            const promoInput = getEl('cart-promo-input');
+            if (promoInput) promoInput.value = appliedPromoCode;
+        }
+    } catch (_) {}
+
+    if (typeof window !== 'undefined' && !window._cartPromoListenerAttached) {
+        window._cartPromoListenerAttached = true;
+        window.addEventListener('promoCodeApplied', (e) => {
+            const code = e?.detail?.code;
+            if (code) {
+                const promoInput = getEl('cart-promo-input');
+                if (promoInput) promoInput.value = code;
+                handleApplyPromo(code);
+            }
+        });
+    }
 
     if (auth && typeof onAuthStateChanged === 'function') {
         onAuthStateChanged(auth, async (user) => {
