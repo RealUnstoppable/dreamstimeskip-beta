@@ -33,5 +33,73 @@
   ],
   "storage": {
     "rules": "storage.rules"
+  },
+  "hosting": {
+    "public": ".",
+    "ignore": [
+      "firebase.json",
+      ".git/**",
+      "**/.git/**",
+      "**/.*",
+      "node_modules/**",
+      "**/node_modules/**",
+      "functions/**",
+      "**/functions/**",
+      "dts-hub-website/**",
+      "**/dts-hub-website/**",
+      "tests/**",
+      "**/tests/**",
+      "scripts/**",
+      "**/scripts/**",
+      "src/**",
+      "**/src/**",
+      "backend/**",
+      "**/backend/**",
+      "desktop/**",
+      "**/desktop/**",
+      "dist-desktop/**",
+      "**/dist-desktop/**",
+      "scratch/**",
+      "**/scratch/**",
+      "music/**",
+      "**/music/**",
+      "video/**",
+      "**/video/**",
+      "images/gallery/**",
+      "**/images/gallery/**",
+      "*.docx",
+      "*.log"
+    ],
+    "rewrites": [
+      {
+        "source": "/api/v1/telemetry",
+        "function": {
+          "functionId": "telemetry",
+          "region": "us-central1"
+        }
+      },
+      {
+        "source": "/api/v1/consent",
+        "function": {
+          "functionId": "consent",
+          "region": "us-central1"
+        }
+      }
+    ],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "Cross-Origin-Opener-Policy",
+            "value": "same-origin"
+          },
+          {
+            "key": "Cross-Origin-Embedder-Policy",
+            "value": "credentialless"
+          }
+        ]
+      }
+    ]
   }
 }

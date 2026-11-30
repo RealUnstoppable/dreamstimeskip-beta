@@ -30,6 +30,7 @@
                     <li><a href="index.html">&#8592; Return to Home</a></li>
                     <li><a href="#dashboard" class="nav-link active">Dashboard</a></li>
                     <li><a href="#orders" class="nav-link">Order History</a></li>
+                    <li><a href="#bookings" class="nav-link" id="nav-bookings">🚗 Appointments</a></li>
                     <li><a href="#rewards" class="nav-link">Rewards</a></li>
                     <li><a href="#wishlist" class="nav-link">My Wishlist</a></li>
                     <li><a href="#billing" class="nav-link">Billing & Plans</a></li>
@@ -180,6 +181,25 @@
                     <h4>Recent Purchases</h4>
                     <p style="color: var(--text-secondary);" id="no-orders-msg">No recent purchases found.</p>
                     <div id="orders-list"></div>
+                </div>
+            </section>
+
+            <!-- Appointments & Bookings Section -->
+            <section id="bookings" class="content-section">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px;">
+                    <div>
+                        <h3 style="margin: 0;">My Appointments</h3>
+                        <p style="color: var(--text-secondary); margin: 5px 0 0; font-size: 0.95rem;">Manage your AutoLux mobile detailing bookings and service appointments.</p>
+                    </div>
+                    <a href="booking.html" class="btn btn-primary" style="text-decoration: none; display: inline-flex; align-items: center; gap: 8px;">
+                        <span>📅 Book New Service</span>
+                    </a>
+                </div>
+                <div class="card glass-card" id="bookings-card">
+                    <div id="bookings-notification" class="notification" style="margin-bottom: 16px;"></div>
+                    <div id="bookings-list" class="tickets-list">
+                        <p style="color: var(--text-secondary); text-align: center; padding: 20px;">Loading your appointments...</p>
+                    </div>
                 </div>
             </section>
 
@@ -551,6 +571,57 @@
                     </form>
                 </div>
 
+
+                <div class="card glass-card" id="notification-preferences-card">
+                    <h4>Notification Preferences</h4>
+                    <p class="security-field-hint" style="margin-bottom: 20px;">Choose what communications and alerts you receive across email and SMS.</p>
+                    <form id="notification-preferences-form">
+                        <div class="notif-pref-row" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border-color);">
+                            <div>
+                                <strong style="color: #fff; font-size: 0.95rem;">Order &amp; Shipping Updates</strong>
+                                <p style="margin: 2px 0 0; color: var(--text-secondary); font-size: 0.82rem;">Receive email receipts, order tracking, and delivery notifications.</p>
+                            </div>
+                            <label class="toggle-switch" for="pref-email-orders">
+                                <input type="checkbox" id="pref-email-orders" checked>
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                        <div class="notif-pref-row" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border-color);">
+                            <div>
+                                <strong style="color: #fff; font-size: 0.95rem;">Appointment Reminders</strong>
+                                <p style="margin: 2px 0 0; color: var(--text-secondary); font-size: 0.82rem;">Receive SMS and email reminders for upcoming detailing bookings.</p>
+                            </div>
+                            <label class="toggle-switch" for="pref-appointments">
+                                <input type="checkbox" id="pref-appointments" checked>
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                        <div class="notif-pref-row" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border-color);">
+                            <div>
+                                <strong style="color: #fff; font-size: 0.95rem;">Security &amp; Login Alerts</strong>
+                                <p style="margin: 2px 0 0; color: var(--text-secondary); font-size: 0.82rem;">Instant notifications when signing in from a new device or changing passwords.</p>
+                            </div>
+                            <label class="toggle-switch" for="pref-security-alerts">
+                                <input type="checkbox" id="pref-security-alerts" checked>
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                        <div class="notif-pref-row" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border-color);">
+                            <div>
+                                <strong style="color: #fff; font-size: 0.95rem;">Exclusive Drops &amp; Promotions</strong>
+                                <p style="margin: 2px 0 0; color: var(--text-secondary); font-size: 0.82rem;">Be the first to know about new merch drops, coupon codes, and events.</p>
+                            </div>
+                            <label class="toggle-switch" for="pref-marketing">
+                                <input type="checkbox" id="pref-marketing">
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                        <div style="margin-top: 18px;">
+                            <button type="submit" id="save-notif-prefs-btn" class="btn btn-primary">Save Notification Preferences</button>
+                        </div>
+                        <div id="notif-prefs-notification" class="notification" style="margin-top: 12px;"></div>
+                    </form>
+                </div>
 
                 <div class="card" id="delete-account-card">
                     <h4>Delete Account</h4>

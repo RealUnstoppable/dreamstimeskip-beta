@@ -1,5 +1,5 @@
 // js/auth.js
-import { onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-auth.js";
+import { onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-auth.js";
 import { doc, setDoc, getDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
 import { app, auth, db } from "./firebase.js";
 
@@ -185,6 +185,29 @@ if (document.getElementById('auth-form')) {
 
     function showMessage(msg) { messageEl.textContent = msg; }
     updateFormView();
+
+    // Password Reset Flow
+    const forgotPwLink = document.getElementById('forgot-password-link');
+    if (forgotPwLink) {
+        forgotPwLink.addEventListener('click', async (e) => {
+            e.preventDefault();
+            const email = document.getElementById('email')?.value?.trim();
+            if (!email) {
+                messageEl.style.color = '#ef4444';
+                showMessage("Please enter your email in the field above first.");
+                return;
+            }
+            try {
+                await sendPasswordResetEmail(auth, email);
+                messageEl.style.color = '#10b981';
+                showMessage(`Password reset link sent to ${email}. Check your inbox!`);
+            } catch (err) {
+                console.error("Password reset error:", err);
+                messageEl.style.color = '#ef4444';
+                showMessage(getFirebaseErrorMessage(err));
+            }
+        });
+    }
 
     // Auto-fill referral code if present in URL
     const urlParams = new URLSearchParams(window.location.search);

@@ -62,6 +62,8 @@ export function initTabNavigation() {
                 updateCheckinUI(currentUser, checkinData);
             } else if (targetHash === '#orders') {
                 renderOrders(currentUser);
+            } else if (targetHash === '#bookings') {
+                loadUserBookings(currentUser);
             } else if (targetHash === '#rewards') {
                 renderRewards(currentUser, currentUserData);
             } else if (targetHash === '#wishlist') {
@@ -594,6 +596,274 @@ export async function renderOrders(user) {
         if (listEl) {
             listEl.innerHTML = `<p style="color: var(--accent-red);">Failed to load order history. Please try again later.</p>`;
         }
+    }
+}
+
+/**
+ * 3B. BOOKINGS & APPOINTMENTS CONTROLLER
+ * Loads, views, reschedules, and cancels user detailing bookings.
+ */
+export async function loadUserBookings(user) {
+    const listEl = document.getElementById('bookings-list');
+    const notifEl = document.getElementById('bookings-notification');
+    if (!listEl) return;
+
+    if (!user) {
+        listEl.innerHTML = `<p style="color: var(--text-secondary); text-align: center; padding: 20px;">Please sign in to view your appointments.</p>`;
+        return;
+    }
+
+    try {
+        listEl.innerHTML = `<p style="color: var(--text-secondary); text-align: center; padding: 20px;">Loading your appointments...</p>`;
+        const bookingsMap = new Map();
+
+        // 1. Query by userId
+        try {
+            const qUser = query(collection(db, "bookings"), where("userId", "==", user.uid));
+            const snapUser = await getDocs(qUser);
+            snapUser.docs.forEach(d => bookingsMap.set(d.id, { id: d.id, ...d.data() }));
+        } catch (e1) {
+            console.warn("Notice: Fetching bookings by userId:", e1.message);
+        }
+
+        // 2. Query by email if available
+        if (user.email) {
+            try {
+                const qEmail = query(collection(db, "bookings"), where("customerEmail", "==", user.email));
+                const snapEmail = await getDocs(qEmail);
+                snapEmail.docs.forEach(d => bookingsMap.set(d.id, { id: d.id, ...d.data() }));
+            } catch (e2) {
+                console.warn("Notice: Fetching bookings by email:", e2.message);
+            }
+        }
+
+        const bookings = Array.from(bookingsMap.values());
+
+        // Sort by date descending
+        bookings.sort((a, b) => {
+            const tA = new Date(a.appointmentDate || a.createdAt || 0).getTime();
+            const tB = new Date(b.appointmentDate || b.createdAt || 0).getTime();
+            return tB - tA;
+        });
+
+        if (bookings.length === 0) {
+            listEl.innerHTML = `
+                <div style="text-align: center; padding: 40px 20px; background: rgba(255,255,255,0.02); border-radius: 12px; border: 1px dashed var(--border-color);">
+                    <div style="font-size: 2.5rem; margin-bottom: 12px;">🚗</div>
+                    <h4 style="margin: 0 0 8px 0; color: #fff;">No Appointments Found</h4>
+                    <p style="color: var(--text-secondary); max-width: 440px; margin: 0 auto 20px;">You haven't scheduled any detailing appointments yet. Book a premium wash or mobile detailing package today!</p>
+                    <a href="booking.html" class="btn btn-primary" style="display: inline-block;">Schedule Service →</a>
+                </div>
+            `;
+            return;
+        }
+
+        listEl.innerHTML = '';
+        const fragment = document.createDocumentFragment();
+
+        bookings.forEach(b => {
+            const bookingId = b.id;
+            const status = (b.status || 'pending').toLowerCase();
+            let statusBadge = '<span style="display: inline-block; padding: 4px 10px; border-radius: 20px; font-size: 0.8rem; font-weight: 700; background: rgba(234, 179, 8, 0.15); color: var(--accent-yellow); border: 1px solid var(--accent-yellow);">Pending</span>';
+            if (status === 'paid_and_confirmed' || status === 'confirmed') {
+                statusBadge = '<span style="display: inline-block; padding: 4px 10px; border-radius: 20px; font-size: 0.8rem; font-weight: 700; background: rgba(22, 163, 74, 0.15); color: var(--accent-green); border: 1px solid var(--accent-green);">Confirmed</span>';
+            } else if (status === 'rescheduled') {
+                statusBadge = '<span style="display: inline-block; padding: 4px 10px; border-radius: 20px; font-size: 0.8rem; font-weight: 700; background: rgba(37, 99, 235, 0.15); color: var(--accent-blue); border: 1px solid var(--accent-blue);">Rescheduled</span>';
+            } else if (status === 'cancelled') {
+                statusBadge = '<span style="display: inline-block; padding: 4px 10px; border-radius: 20px; font-size: 0.8rem; font-weight: 700; background: rgba(220, 38, 38, 0.15); color: var(--accent-red); border: 1px solid var(--accent-red);">Cancelled</span>';
+            } else if (status === 'completed') {
+                statusBadge = '<span style="display: inline-block; padding: 4px 10px; border-radius: 20px; font-size: 0.8rem; font-weight: 700; background: rgba(147, 51, 234, 0.15); color: var(--accent-purple); border: 1px solid var(--accent-purple);">Completed</span>';
+            }
+
+            const apptDateStr = b.appointmentDate ? formatDate(b.appointmentDate) : 'Not specified';
+            const vehicle = b.vehicle ? escapeHTML(b.vehicle) : 'Custom Vehicle';
+            const service = b.service ? escapeHTML(b.service) : 'AutoLux Detailing';
+            const customerName = b.customerName ? escapeHTML(b.customerName) : '';
+            const customerPhone = b.customerPhone ? escapeHTML(b.customerPhone) : '';
+            const isInactive = status === 'cancelled' || status === 'completed';
+
+            const card = document.createElement('div');
+            card.className = 'ticket-item';
+            card.style.background = 'rgba(255,255,255,0.02)';
+            card.style.padding = '18px 20px';
+            card.style.borderRadius = '10px';
+            card.style.border = '1px solid var(--border-color)';
+            card.style.marginBottom = '12px';
+
+            card.innerHTML = `
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+                    <div>
+                        <div style="font-size: 1.1rem; font-weight: 700; color: #fff;">🚗 ${vehicle} (${service})</div>
+                        <div style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 4px;">Ref #${escapeHTML(bookingId)}</div>
+                    </div>
+                    <div>
+                        ${statusBadge}
+                    </div>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 14px; font-size: 0.9rem;">
+                    <div>
+                        <span style="color: var(--text-secondary);">📅 Date &amp; Time:</span>
+                        <div style="color: #fff; font-weight: 600; margin-top: 2px;">${apptDateStr}</div>
+                    </div>
+                    <div>
+                        <span style="color: var(--text-secondary);">👤 Contact:</span>
+                        <div style="color: #fff; margin-top: 2px;">${customerName} ${customerPhone ? `(${customerPhone})` : ''}</div>
+                    </div>
+                    ${b.notes ? `
+                    <div style="grid-column: 1 / -1;">
+                        <span style="color: var(--text-secondary);">📝 Notes:</span>
+                        <div style="color: var(--text-secondary); margin-top: 2px; font-style: italic;">${escapeHTML(b.notes)}</div>
+                    </div>` : ''}
+                </div>
+                ${!isInactive ? `
+                <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 12px;">
+                    <button type="button" class="btn btn-secondary btn-reschedule" data-id="${escapeHTML(bookingId)}" style="padding: 7px 14px; font-size: 0.85rem;">🗓️ Reschedule</button>
+                    <button type="button" class="btn btn-danger btn-cancel-booking" data-id="${escapeHTML(bookingId)}" style="padding: 7px 14px; font-size: 0.85rem;">Cancel Appointment</button>
+                </div>
+                <div id="reschedule-box-${escapeHTML(bookingId)}" style="display: none; margin-top: 14px; padding: 14px; background: rgba(0,0,0,0.3); border-radius: 8px; border: 1px solid var(--border-color);">
+                    <label style="display: block; font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 6px;">Select New Date &amp; Time:</label>
+                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                        <input type="datetime-local" id="reschedule-input-${escapeHTML(bookingId)}" style="flex: 1; min-width: 200px; padding: 10px; background: #1c1c1e; border: 1px solid var(--border-color); color: #fff; border-radius: 6px;">
+                        <button type="button" class="btn btn-primary btn-save-reschedule" data-id="${escapeHTML(bookingId)}" style="padding: 10px 18px; font-size: 0.85rem;">Save New Time</button>
+                        <button type="button" class="btn btn-secondary btn-close-reschedule" data-id="${escapeHTML(bookingId)}" style="padding: 10px 14px; font-size: 0.85rem;">Close</button>
+                    </div>
+                    <div id="reschedule-error-${escapeHTML(bookingId)}" style="color: var(--accent-red); font-size: 0.82rem; margin-top: 6px; display: none;"></div>
+                </div>
+                ` : ''}
+            `;
+
+            // Wire Reschedule toggle
+            const reschedBtn = card.querySelector('.btn-reschedule');
+            const reschedBox = card.querySelector(`#reschedule-box-${bookingId}`);
+            const reschedInput = card.querySelector(`#reschedule-input-${bookingId}`);
+            const reschedError = card.querySelector(`#reschedule-error-${bookingId}`);
+            const closeReschedBtn = card.querySelector('.btn-close-reschedule');
+            const saveReschedBtn = card.querySelector('.btn-save-reschedule');
+
+            if (reschedBtn && reschedBox) {
+                reschedBtn.addEventListener('click', () => {
+                    const isOpen = reschedBox.style.display === 'block';
+                    reschedBox.style.display = isOpen ? 'none' : 'block';
+                    if (!isOpen && reschedInput) {
+                        const now = new Date();
+                        now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+                        reschedInput.min = now.toISOString().slice(0, 16);
+                        if (b.appointmentDate) {
+                            try {
+                                reschedInput.value = b.appointmentDate.slice(0, 16);
+                            } catch (_) {}
+                        }
+                    }
+                });
+            }
+
+            if (closeReschedBtn && reschedBox) {
+                closeReschedBtn.addEventListener('click', () => {
+                    reschedBox.style.display = 'none';
+                    if (reschedError) reschedError.style.display = 'none';
+                });
+            }
+
+            if (saveReschedBtn && reschedInput) {
+                saveReschedBtn.addEventListener('click', async () => {
+                    const newDateVal = reschedInput.value;
+                    if (!newDateVal) {
+                        if (reschedError) {
+                            reschedError.textContent = "Please choose a date and time.";
+                            reschedError.style.display = "block";
+                        }
+                        return;
+                    }
+                    const newMs = new Date(newDateVal).getTime();
+                    if (isNaN(newMs) || newMs < Date.now()) {
+                        if (reschedError) {
+                            reschedError.textContent = "Please choose a future date and time.";
+                            reschedError.style.display = "block";
+                        }
+                        return;
+                    }
+
+                    // Tuesday/Thursday 7am-3pm check
+                    let day = -1, hour = -1;
+                    if (newDateVal.includes('T')) {
+                        const [dPart, tPart] = newDateVal.split('T');
+                        const [y, m, d] = dPart.split('-').map(Number);
+                        const [hr] = (tPart || '0').split(':').map(Number);
+                        const dObj = new Date(y, m - 1, d, hr || 0);
+                        day = dObj.getDay();
+                        hour = dObj.getHours();
+                    }
+                    if ((day === 2 || day === 4) && (hour >= 7 && hour < 15)) {
+                        if (reschedError) {
+                            reschedError.textContent = "Tuesdays & Thursdays 7:00 AM - 3:00 PM are unavailable.";
+                            reschedError.style.display = "block";
+                        }
+                        return;
+                    }
+
+                    saveReschedBtn.disabled = true;
+                    saveReschedBtn.textContent = "Saving...";
+                    try {
+                        await updateDoc(doc(db, "bookings", bookingId), {
+                            appointmentDate: newDateVal,
+                            status: 'rescheduled',
+                            rescheduledAt: serverTimestamp()
+                        });
+                        if (notifEl) {
+                            notifEl.textContent = "Appointment rescheduled successfully!";
+                            notifEl.className = "notification success";
+                            notifEl.style.display = "block";
+                            setTimeout(() => { notifEl.style.display = "none"; }, 4000);
+                        }
+                        await loadUserBookings(user);
+                    } catch (rErr) {
+                        console.error("Reschedule error:", rErr);
+                        if (reschedError) {
+                            reschedError.textContent = "Failed to reschedule: " + rErr.message;
+                            reschedError.style.display = "block";
+                        }
+                        saveReschedBtn.disabled = false;
+                        saveReschedBtn.textContent = "Save New Time";
+                    }
+                });
+            }
+
+            // Wire Cancel button
+            const cancelBtn = card.querySelector('.btn-cancel-booking');
+            if (cancelBtn) {
+                cancelBtn.addEventListener('click', async () => {
+                    if (!confirm("Are you sure you want to cancel this appointment?")) return;
+                    cancelBtn.disabled = true;
+                    cancelBtn.textContent = "Cancelling...";
+                    try {
+                        await updateDoc(doc(db, "bookings", bookingId), {
+                            status: 'cancelled',
+                            cancelledAt: serverTimestamp()
+                        });
+                        if (notifEl) {
+                            notifEl.textContent = "Appointment cancelled successfully.";
+                            notifEl.className = "notification success";
+                            notifEl.style.display = "block";
+                            setTimeout(() => { notifEl.style.display = "none"; }, 4000);
+                        }
+                        await loadUserBookings(user);
+                    } catch (cErr) {
+                        console.error("Cancel appointment error:", cErr);
+                        alert("Failed to cancel appointment: " + cErr.message);
+                        cancelBtn.disabled = false;
+                        cancelBtn.textContent = "Cancel Appointment";
+                    }
+                });
+            }
+
+            fragment.appendChild(card);
+        });
+
+        listEl.appendChild(fragment);
+
+    } catch (err) {
+        console.error("Manager info: Error loading user bookings:", err);
+        listEl.innerHTML = `<p style="color: var(--accent-red);">Failed to load appointments. Please try again later.</p>`;
     }
 }
 
@@ -3104,6 +3374,7 @@ export function initAccountPage() {
         try { renderRewards(user, userData); } catch (e) { console.warn("Rewards render:", e); }
         try { initDailyCheckin(user, userData); } catch (e) { console.warn("Checkin render:", e); }
         try { renderOrders(user); } catch (e) { console.warn("Orders render:", e); }
+        try { loadUserBookings(user); } catch (e) { console.warn("Bookings render:", e); }
         try { renderBilling(user, userData); } catch (e) { console.warn("Billing render:", e); }
         try { loadWishlist(user.uid); } catch (e) { console.warn("Wishlist render:", e); }
         try { loadUserTickets(user.uid); } catch (e) { console.warn("Tickets render:", e); }
@@ -3571,6 +3842,63 @@ export function initAccountPage() {
                     }
                 });
             }
+        }
+
+        // Notification Preferences Wiring
+        const notifPrefs = userData.notificationPreferences || {};
+        const prefEmailOrders = document.getElementById('pref-email-orders');
+        const prefAppts = document.getElementById('pref-appointments');
+        const prefSecAlerts = document.getElementById('pref-security-alerts');
+        const prefMarketing = document.getElementById('pref-marketing');
+
+        if (prefEmailOrders && notifPrefs.emailOrders !== undefined) prefEmailOrders.checked = notifPrefs.emailOrders;
+        if (prefAppts && notifPrefs.appointments !== undefined) prefAppts.checked = notifPrefs.appointments;
+        if (prefSecAlerts && notifPrefs.securityAlerts !== undefined) prefSecAlerts.checked = notifPrefs.securityAlerts;
+        if (prefMarketing && notifPrefs.marketing !== undefined) prefMarketing.checked = notifPrefs.marketing;
+
+        const notifPrefsForm = document.getElementById('notification-preferences-form');
+        if (notifPrefsForm && !notifPrefsForm.dataset.bound) {
+            notifPrefsForm.dataset.bound = 'true';
+            notifPrefsForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const saveBtn = document.getElementById('save-notif-prefs-btn');
+                const notifEl = document.getElementById('notif-prefs-notification');
+                if (saveBtn) {
+                    saveBtn.disabled = true;
+                    saveBtn.textContent = 'Saving...';
+                }
+                const updatedPrefs = {
+                    emailOrders: document.getElementById('pref-email-orders')?.checked ?? true,
+                    appointments: document.getElementById('pref-appointments')?.checked ?? true,
+                    securityAlerts: document.getElementById('pref-security-alerts')?.checked ?? true,
+                    marketing: document.getElementById('pref-marketing')?.checked ?? false,
+                    updatedAt: new Date().toISOString()
+                };
+
+                try {
+                    await setDoc(doc(db, "users", user.uid), { notificationPreferences: updatedPrefs }, { merge: true });
+                    userData.notificationPreferences = updatedPrefs;
+                    sessionStorage.setItem(`profile_${user.uid}`, JSON.stringify(userData));
+                    if (notifEl) {
+                        notifEl.textContent = 'Notification preferences saved successfully!';
+                        notifEl.className = 'notification success';
+                        notifEl.style.display = 'block';
+                        setTimeout(() => { if (notifEl) notifEl.style.display = 'none'; }, 3500);
+                    }
+                } catch (err) {
+                    console.error("Error saving notification preferences:", err);
+                    if (notifEl) {
+                        notifEl.textContent = `Error: ${err.message}`;
+                        notifEl.className = 'notification error';
+                        notifEl.style.display = 'block';
+                    }
+                } finally {
+                    if (saveBtn) {
+                        saveBtn.disabled = false;
+                        saveBtn.textContent = 'Save Notification Preferences';
+                    }
+                }
+            });
         }
 
         // Support Ticket Form & Counter

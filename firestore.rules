@@ -34,7 +34,7 @@ service cloud.firestore {
     // Preserved Application Collections:
     //   - /dts_waitlist, /minecraft_links, /carts, /wishlists, /loyalty_transactions,
     //     /orders, /support_tickets, /blog_comments, /reviews, /products, /product_stats,
-    //     /product_questions, /product_reviews, /bookings, /inquiries, /faqs,
+    //     /product_questions, /product_reviews, /bookings, /quotes, /inquiries, /faqs,
     //     /feature_requests, /newsletterSubscribers, /reward_transactions,
     //     /notifications, /artist_tracks, /promo_codes
     // ===============================================================
@@ -221,7 +221,14 @@ service cloud.firestore {
     // Autolux Collections
     match /bookings/{bookingId} {
       allow read: if request.auth != null && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      allow create: if (request.auth != null && request.resource.data.userId == request.auth.uid) || (!('userId' in request.resource.data) || request.resource.data.userId == 'guest' || request.resource.data.userId == null);
+      allow update: if request.auth != null && (resource.data.userId == request.auth.uid || isAdmin());
+      allow delete: if request.auth != null && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    match /quotes/{quoteId} {
+      allow read: if isAdmin();
+      allow create: if true;
       allow update, delete: if isAdmin();
     }
 

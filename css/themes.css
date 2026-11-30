@@ -22,6 +22,45 @@ body[data-theme="white"] {
     --input-bg: #FFFFFF;
 }
 
+body[data-theme="white"] .main-header {
+    background-color: rgba(255, 255, 255, 0.92);
+    border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+body[data-theme="white"] .nav-links a {
+    color: #4b5563;
+}
+
+body[data-theme="white"] .nav-links a:hover {
+    color: #111827;
+}
+
+body[data-theme="white"] .cart-promo-apply-btn {
+    background: #e5e7eb;
+    color: #111827 !important;
+    border-color: #d1d5db;
+}
+
+body[data-theme="white"] .cart-promo-apply-btn:hover {
+    background: #d1d5db;
+}
+
+body[data-theme="white"] .cart-title,
+body[data-theme="white"] .summary-title,
+body[data-theme="white"] .cart-item-title,
+body[data-theme="white"] .summary-total-row .summary-val,
+body[data-theme="white"] .summary-row,
+body[data-theme="white"] .page-title {
+    color: #111827 !important;
+}
+
+body[data-theme="white"] .cart-container,
+body[data-theme="white"] .cart-summary-card,
+body[data-theme="white"] .cart-item {
+    background: #ffffff;
+    border-color: rgba(0, 0, 0, 0.1);
+}
+
 
 body[data-theme="midnight"] {
     --bg-color: #0f172a;

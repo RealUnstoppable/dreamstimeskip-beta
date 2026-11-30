@@ -21,12 +21,21 @@
         }
         body { 
             background: var(--bg-dark); color: var(--text-main); font-family: 'Inter', sans-serif; 
-            margin: 0; padding: 15px; display: flex; justify-content: center; align-items: flex-start; min-height: 100vh;
+            margin: 0; padding: 0; display: flex; flex-direction: column; min-height: 100vh;
+        }
+        .booking-page-main {
+            flex: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 100px 20px 60px;
+            box-sizing: border-box;
+            width: 100%;
         }
         .booking-card { 
-            background: var(--bg-card); padding: 25px 20px; border-radius: 12px; 
-            border: 1px solid var(--border); width: 100%; box-sizing: border-box; 
-            margin-top: 20px;
+            background: var(--bg-card); padding: 30px 24px; border-radius: 12px; 
+            border: 1px solid var(--border); width: 100%; max-width: 620px; box-sizing: border-box; 
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
         }
         h2 { margin-top: 15px; font-size: 1.5rem; color: #fff; }
         
@@ -63,8 +72,8 @@
 
         /* Desktop Adjustments */
         @media (min-width: 768px) {
-            body { padding: 40px; align-items: center; }
-            .booking-card { max-width: 600px; padding: 40px; margin-top: 0; }
+            .booking-page-main { padding: 120px 40px 80px; }
+            .booking-card { padding: 40px; }
             h2 { font-size: 1.8rem; }
         }
     </style>
@@ -72,8 +81,8 @@
 <body>
     <header class="main-header"></header>
 
-
-    <div class="booking-card">
+    <main class="booking-page-main">
+        <div class="booking-card">
         <a href="index.html" style="color: var(--accent); text-decoration: none; font-size: 0.95rem; font-weight: 600;">&larr; Back to Home</a>
         <h2>Schedule Service</h2>
         
@@ -149,11 +158,20 @@
 
         <div id="msg"></div>
     </div>
+    </main>
 
     <script type="module">
         import { auth, db } from './js/auth.js';
         import { onAuthStateChanged, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-auth.js";
-        import { collection, addDoc, doc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
+        import { collection, addDoc, doc, setDoc, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
+
+        // Set minimum date/time to now
+        const bDateTimeInput = document.getElementById('b-datetime');
+        if (bDateTimeInput) {
+            const now = new Date();
+            now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+            bDateTimeInput.min = now.toISOString().slice(0, 16);
+        }
 
         let currentUser = null;
 
@@ -225,12 +243,43 @@
                 hour = dateObj.getHours();
             }
 
+            // Validate future date
+            const appointmentMs = new Date(dtValue).getTime();
+            if (isNaN(appointmentMs) || appointmentMs < Date.now()) {
+                msg.style.color = "#ef4444";
+                msg.textContent = "Error: Please select a future date and time for your appointment.";
+                submitBtn.disabled = false;
+                submitBtn.textContent = "Proceed to Booking";
+                return;
+            }
+
             if ((day === 2 || day === 4) && (hour >= 7 && hour < 15)) {
                 msg.style.color = "#ef4444"; 
                 msg.textContent = "Error: Tuesdays and Thursdays between 7:00 AM and 3:00 PM are unavailable.";
                 submitBtn.disabled = false;
                 submitBtn.textContent = "Proceed to Booking";
                 return;
+            }
+
+            // Conflict Check: prevent overlapping bookings within 60 minutes
+            try {
+                const existingSnap = await getDocs(collection(db, "bookings"));
+                const hasConflict = existingSnap.docs.some(docSnap => {
+                    const data = docSnap.data();
+                    if (data.status === 'cancelled') return false;
+                    const existingMs = new Date(data.appointmentDate).getTime();
+                    if (isNaN(existingMs)) return false;
+                    return Math.abs(existingMs - appointmentMs) < 60 * 60 * 1000;
+                });
+                if (hasConflict) {
+                    msg.style.color = "#ef4444";
+                    msg.textContent = "Error: This time slot conflicts with an existing booking. Please select another time (at least 1 hour apart).";
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = "Proceed to Booking";
+                    return;
+                }
+            } catch (conflictErr) {
+                console.warn("Notice: Booking conflict verification deferred:", conflictErr);
             }
 
             try {
@@ -290,17 +339,17 @@
                 });
 
                 msg.style.color = "#16A34A";
-                msg.innerHTML = "Booking Confirmed! " + (finalUid !== "guest" ? "<br><a href='account.html' style='color:var(--accent);'>View in Dashboard</a>" : "We will contact you shortly.");
+                msg.innerHTML = "Booking Confirmed! " + (finalUid !== "guest" ? "<br><a href='account.html#bookings' style='color:var(--accent); font-weight:700;'>View in Dashboard &rarr;</a>" : "We will contact you shortly.");
                 document.getElementById('booking-form').reset();
 
             } catch (error) {
                 msg.style.color = "#ef4444";
                 msg.textContent = "Error processing booking: " + error.message;
             } finally {
-                if(msg.style.color !== "rgb(22, 163, 74)") { // Only re-enable if not successful
-                    submitBtn.disabled = false;
-                    submitBtn.textContent = "Proceed to Booking";
-                }
+                submitBtn.disabled = false;
+                submitBtn.textContent = (msg.style.color === "rgb(22, 163, 74)" || msg.style.color === "#16a34a" || msg.style.color === "#16A34A") 
+                    ? "Book Another Service" 
+                    : "Proceed to Booking";
             }
         });
 

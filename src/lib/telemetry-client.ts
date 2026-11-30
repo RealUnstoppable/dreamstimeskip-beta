@@ -319,17 +319,31 @@ export class TelemetryCollector {
   }
 
   public async syncConsentToServer(consent: ConsentState): Promise<void> {
+    if (typeof window !== 'undefined' && sessionStorage.getItem('ru_telemetry_disabled') === 'true') {
+      return;
+    }
+    const isStaticProduction = typeof window !== 'undefined' && (
+      window.location.hostname === 'realunstoppable.store' ||
+      window.location.hostname.endsWith('github.io')
+    );
+    const endpoint = isStaticProduction
+      ? 'https://us-central1-dts-hub-website.cloudfunctions.net/consent'
+      : '/api/v1/consent';
+
     try {
-      await fetch('/api/v1/consent', {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
+        credentials: (endpoint.startsWith('http') ? 'omit' : 'same-origin'),
         keepalive: true,
         body: JSON.stringify({
           uid: this.uid,
           consentState: consent,
         }),
       });
+      if (res && res.status === 405 && typeof window !== 'undefined') {
+        sessionStorage.setItem('ru_telemetry_disabled', 'true');
+      }
     } catch {
       // Non-blocking
     }
@@ -1056,7 +1070,17 @@ export class TelemetryCollector {
     };
 
     const jsonString = JSON.stringify(payload);
-    const endpoint = '/api/v1/telemetry';
+    const isStaticProduction = typeof window !== 'undefined' && (
+      window.location.hostname === 'realunstoppable.store' ||
+      window.location.hostname.endsWith('github.io')
+    );
+    const endpoint = isStaticProduction
+      ? 'https://us-central1-dts-hub-website.cloudfunctions.net/telemetry'
+      : '/api/v1/telemetry';
+
+    if (typeof window !== 'undefined' && sessionStorage.getItem('ru_telemetry_disabled') === 'true') {
+      return;
+    }
 
     let beaconSent = false;
     if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
@@ -1074,7 +1098,11 @@ export class TelemetryCollector {
         headers: { 'Content-Type': 'application/json' },
         body: jsonString,
         keepalive: true,
-        credentials: 'same-origin',
+        credentials: (endpoint.startsWith('http') ? 'omit' : 'same-origin'),
+      }).then(res => {
+        if (res.status === 405 && typeof window !== 'undefined') {
+          sessionStorage.setItem('ru_telemetry_disabled', 'true');
+        }
       }).catch(() => {
         // Silent failure in background
       });

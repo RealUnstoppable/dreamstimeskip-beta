@@ -25,7 +25,7 @@
 .cart-page-title {
     font-size: 2.2rem;
     font-weight: 800;
-    color: #fff;
+    color: var(--text-primary, #fff);
     margin: 0 0 6px;
     letter-spacing: -0.5px;
 }
@@ -502,7 +502,7 @@
     display: block;
     font-size: 0.85rem;
     font-weight: 600;
-    color: #fff;
+    color: var(--text-primary, #fff);
     margin-bottom: 8px;
 }
 
@@ -517,7 +517,7 @@
     background: rgba(0, 0, 0, 0.5);
     border: 1px solid var(--border-color, rgba(255, 255, 255, 0.15));
     border-radius: 8px;
-    color: #fff;
+    color: var(--text-primary, #fff);
     font-size: 0.9rem;
     text-transform: uppercase;
     font-weight: 600;
@@ -533,7 +533,7 @@
     padding: 10px 18px;
     background: rgba(255, 255, 255, 0.08);
     border: 1px solid var(--border-color, rgba(255, 255, 255, 0.2));
-    color: #fff;
+    color: var(--text-primary, #fff);
     border-radius: 8px;
     font-weight: 700;
     font-size: 0.9rem;

@@ -1,6 +1,6 @@
 export function initCookieConsent() {
-    // If user already responded to cookies, don't show the banner
-    if (localStorage.getItem('cookiesAccepted')) {
+    // If user already responded to cookies, or PrivacyConsentManager banner is active, don't show duplicate banner
+    if (localStorage.getItem('cookiesAccepted') || localStorage.getItem('ru_consent') || document.getElementById('ru-consent-banner') || document.querySelector('.ru-consent-banner') || document.querySelector('[aria-label="Privacy and Cookie Preferences"]')) {
         return;
     }
 
