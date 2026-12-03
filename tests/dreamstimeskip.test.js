@@ -70,18 +70,18 @@ describe('Dreams TimeSkip Launch Portal Integrity', () => {
         expect(html).toContain('.hero-buttons .mc-btn');
     });
 
-    it('renders the Pre-Launch Streak callout and button in the Everything New in OG section', () => {
-        expect(html).toContain('Everything New in OG');
-        expect(html).toContain('From custom biomes to revamped quests and new bosses, discover all the updates that make October 20 the ultimate OG experience.');
+    it('renders the Live Minecraft Login Streak callout and button in the featured realm card', () => {
+        expect(html).toContain('Everything New &amp; Live Login Streaks');
+        expect(html).toContain('dts.realunstoppable.store');
         expect(html).toContain('class="og-streak-callout"');
-        expect(html).toContain('PRE-LAUNCH STREAK');
-        expect(html).toContain('Start earning daily streaks before the server opens! All rewards will be received in-game on <strong>October 20th</strong>.');
+        expect(html).toContain('MINECRAFT LOGIN STREAK');
+        expect(html).toContain('LIVE • DTS.REALUNSTOPPABLE.STORE');
         expect(html).toContain('id="og-unlock-streak-btn"');
-        expect(html).toContain('Unlock Pre-Launch Streak');
+        expect(html).toContain('Open Live Minecraft Login Streak');
     });
 
-    it('positions the Unlock Pre-Launch Streak button strictly above the Learn More button in Card 2', () => {
-        const cardStart = html.indexOf('Everything New in OG');
+    it('positions the Live Streak CTA button strictly above the Learn More button in Card 1', () => {
+        const cardStart = html.indexOf('id="og-featured-card"');
         expect(cardStart).toBeGreaterThan(-1);
 
         const streakBtnPos = html.indexOf('id="og-unlock-streak-btn"', cardStart);
@@ -91,15 +91,20 @@ describe('Dreams TimeSkip Launch Portal Integrity', () => {
         expect(learnMoreBtnPos).toBeGreaterThan(streakBtnPos);
     });
 
-    it('includes the Pre-Launch Streak dialog modal with account & Minecraft IGN requirements and rewards roadmap', () => {
+    it('includes the Live Minecraft Login Streak dialog modal with account sync, server stats, and rewards roadmap', () => {
         expect(html).toContain('id="og-streak-modal"');
-        expect(html).toContain('PRE-LAUNCH DAILY STREAK');
-        expect(html).toContain('All accumulated rewards will be received directly in your Minecraft inventory on October 20th!');
+        expect(html).toContain('MINECRAFT LOGIN DAILY STREAK');
+        expect(html).toContain('LIVE SERVER STREAK SYNC ACTIVE');
         
         // Form views
         expect(html).toContain('id="og-streak-auth-view"');
         expect(html).toContain('id="og-streak-link-view"');
         expect(html).toContain('id="og-streak-dashboard-view"');
+
+        // Live server streak telemetry widgets
+        expect(html).toContain('id="og-dash-server-streak-val"');
+        expect(html).toContain('id="og-dash-server-last-login"');
+        expect(html).toContain('id="og-dash-server-logins"');
 
         // Minecraft IGN inputs and heads
         expect(html).toContain('id="og-reg-mc-ign"');
@@ -129,7 +134,7 @@ describe('Dreams TimeSkip Launch Portal Integrity', () => {
 
     it('renders the LINK MINECRAFT IGN & START STREAK cta and unlinked status badge', () => {
         expect(html).toContain('⚔️ LINK MINECRAFT IGN &amp; START STREAK');
-        expect(html).toContain('Link your Minecraft IGN to start earning pre-launch streak rewards!');
+        expect(html).toContain('Link your Minecraft IGN to track your live server login streak!');
     });
 
     describe('Streak button & status conditional behavior based on account settings', () => {
@@ -141,7 +146,7 @@ describe('Dreams TimeSkip Launch Portal Integrity', () => {
             // Setup DOM environment matching dreamstimeskip.html
             document.body.innerHTML = `
                 <div class="og-streak-callout" id="og-streak-callout-box">
-                    <div id="og-streak-card-status" class="og-streak-status-badge">Link your Minecraft IGN to start earning pre-launch streak rewards!</div>
+                    <div id="og-streak-card-status" class="og-streak-status-badge">Link your Minecraft IGN to track your live server login streak!</div>
                 </div>
                 <button id="og-unlock-streak-btn" class="mc-btn mc-btn-streak" type="button">⚔️ LINK MINECRAFT IGN &amp; START STREAK</button>
             `;

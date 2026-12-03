@@ -36,6 +36,7 @@
 
     <!-- Preload Hero Image -->
     <link rel="preload" as="image" href="/images/UnstoppableHoodieModel300x300.png">
+    <script defer src="https://js.tebex.io/v/1.js"></script>
 </head>
 
 <body>
@@ -91,6 +92,7 @@
         <button type="button" class="filter-pill" data-filter-type="category" data-filter-val="apparel" style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); color: var(--text-secondary); padding: 7px 16px; border-radius: 20px; font-size: 0.88rem; font-weight: 500; cursor: pointer; transition: all 0.2s;">👕 Apparel</button>
         <button type="button" class="filter-pill" data-filter-type="category" data-filter-val="accessories" style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); color: var(--text-secondary); padding: 7px 16px; border-radius: 20px; font-size: 0.88rem; font-weight: 500; cursor: pointer; transition: all 0.2s;">☕ Accessories</button>
         <button type="button" class="filter-pill" data-filter-type="category" data-filter-val="music" style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); color: var(--text-secondary); padding: 7px 16px; border-radius: 20px; font-size: 0.88rem; font-weight: 500; cursor: pointer; transition: all 0.2s;">💿 Music &amp; Vinyl</button>
+        <a href="#tebex-minecraft-store" class="filter-pill tebex-jump-pill" style="background: rgba(34,197,94,0.12); border: 1px solid rgba(34,197,94,0.35); color: #86efac; padding: 7px 16px; border-radius: 20px; font-size: 0.88rem; font-weight: 600; text-decoration: none; display: inline-flex; align-items: center;">⛏️ Tebex Ranks &amp; VIP</a>
     </div>
 
     <!-- Shop Sorting Controls -->
@@ -178,6 +180,11 @@
         <!-- AD_SLOT_END -->
 
         <section id="product-grid" class="product-grid">
+        </section>
+
+        <!-- Dreams TimeSkip Official Tebex Server Ranks & VIP Store -->
+        <section class="tebex-storefront-spotlight" id="tebex-minecraft-store" aria-label="Dreams TimeSkip Tebex Server Store">
+            <div id="store-tebex-mount"></div>
         </section>
 
         <!-- AD_SLOT_START -->
@@ -352,5 +359,10 @@
     </script>
     <script type="module" src="/js/shop.js?v=1795497163691"></script>
     <script type="module" src="/js/holiday-promo.js"></script>
+    <script type="module">
+        import { renderStoreTebexSpotlight } from './js/tebex-store.js';
+        const tebexMount = document.getElementById('store-tebex-mount');
+        if (tebexMount) renderStoreTebexSpotlight(tebexMount);
+    </script>
 </body>
 </html>

@@ -1824,3 +1824,444 @@ exports.consent = onRequest({ cors: true, invoker: "public" }, (req, res) => {
     }
   });
 });
+
+// ========================================================
+// TEBEX STOREFRONT & LIVE MINECRAFT LOGIN STREAK FUNCTIONS
+// ========================================================
+const crypto = require("crypto");
+
+const DTS_TEBEX_PACKAGES = {
+  vanguard: { slug: "vanguard", name: "Vanguard Rank", price: 9.99, category: "ranks" },
+  champion: { slug: "champion", name: "Champion Rank", price: 24.99, category: "ranks" },
+  overlord: { slug: "overlord", name: "Time Overlord Rank", price: 49.99, category: "ranks" },
+  "dreams-club": { slug: "dreams-club", name: "Dreams Club", price: 7.99, category: "memberships" },
+  "elite-pass": { slug: "elite-pass", name: "TimeSkip Elite", price: 14.99, category: "memberships" }
+};
+
+const MC_LOGIN_REWARDS_30 = [
+  { day: 1, name: "10x Iron Ingots", rarity: "common", points: 20, mcItem: "minecraft:iron_ingot", qty: 10 },
+  { day: 2, name: "15x Redstone Dust", rarity: "common", points: 25, mcItem: "minecraft:redstone", qty: 15 },
+  { day: 3, name: "5x Diamonds", rarity: "legendary", points: 100, mcItem: "minecraft:diamond", qty: 5 },
+  { day: 4, name: "20x Lapis Lazuli", rarity: "common", points: 30, mcItem: "minecraft:lapis_lazuli", qty: 20 },
+  { day: 5, name: "8x Emeralds", rarity: "rare", points: 40, mcItem: "minecraft:emerald", qty: 8 },
+  { day: 6, name: "1x Golden Apple", rarity: "rare", points: 50, mcItem: "minecraft:golden_apple", qty: 1 },
+  { day: 7, name: "1x Enchanted Book", rarity: "legendary", points: 75, mcItem: "minecraft:enchanted_book", qty: 1 },
+  { day: 8, name: "15x Iron Ingots", rarity: "common", points: 25, mcItem: "minecraft:iron_ingot", qty: 15 },
+  { day: 9, name: "12x Gold Ingots", rarity: "common", points: 30, mcItem: "minecraft:gold_ingot", qty: 12 },
+  { day: 10, name: "5x Diamonds", rarity: "legendary", points: 100, mcItem: "minecraft:diamond", qty: 5 },
+  { day: 11, name: "5x Ender Pearls", rarity: "rare", points: 45, mcItem: "minecraft:ender_pearl", qty: 5 },
+  { day: 12, name: "10x Emeralds", rarity: "rare", points: 50, mcItem: "minecraft:emerald", qty: 10 },
+  { day: 13, name: "2x Golden Apples", rarity: "rare", points: 60, mcItem: "minecraft:golden_apple", qty: 2 },
+  { day: 14, name: "1x Netherite Ingot", rarity: "mythic", points: 250, mcItem: "minecraft:netherite_ingot", qty: 1 },
+  { day: 15, name: "20x Iron Ingots", rarity: "common", points: 30, mcItem: "minecraft:iron_ingot", qty: 20 },
+  { day: 16, name: "16x Gold Ingots", rarity: "common", points: 35, mcItem: "minecraft:gold_ingot", qty: 16 },
+  { day: 17, name: "5x Diamonds", rarity: "legendary", points: 100, mcItem: "minecraft:diamond", qty: 5 },
+  { day: 18, name: "30x Redstone Dust", rarity: "common", points: 40, mcItem: "minecraft:redstone", qty: 30 },
+  { day: 19, name: "12x Emeralds", rarity: "rare", points: 55, mcItem: "minecraft:emerald", qty: 12 },
+  { day: 20, name: "1x Totem of Undying", rarity: "legendary", points: 80, mcItem: "minecraft:totem_of_undying", qty: 1 },
+  { day: 21, name: "1x Enchanted Book (Mending)", rarity: "legendary", points: 90, mcItem: "minecraft:enchanted_book", qty: 1 },
+  { day: 22, name: "25x Iron Ingots", rarity: "common", points: 35, mcItem: "minecraft:iron_ingot", qty: 25 },
+  { day: 23, name: "20x Gold Ingots", rarity: "common", points: 40, mcItem: "minecraft:gold_ingot", qty: 20 },
+  { day: 24, name: "5x Diamonds", rarity: "legendary", points: 100, mcItem: "minecraft:diamond", qty: 5 },
+  { day: 25, name: "8x Ender Pearls", rarity: "rare", points: 50, mcItem: "minecraft:ender_pearl", qty: 8 },
+  { day: 26, name: "15x Emeralds", rarity: "rare", points: 65, mcItem: "minecraft:emerald", qty: 15 },
+  { day: 27, name: "3x Golden Apples", rarity: "rare", points: 70, mcItem: "minecraft:golden_apple", qty: 3 },
+  { day: 28, name: "1x Netherite Ingot", rarity: "mythic", points: 250, mcItem: "minecraft:netherite_ingot", qty: 1 },
+  { day: 29, name: "1x Nether Star", rarity: "legendary", points: 150, mcItem: "minecraft:nether_star", qty: 1 },
+  { day: 30, name: "1x Elytra", rarity: "elytra", points: 500, mcItem: "minecraft:elytra", qty: 1 }
+];
+
+function getMcEasternDateString(nowDate = new Date()) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/New_York",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).formatToParts(nowDate);
+    const y = parts.find((p) => p.type === "year")?.value;
+    const m = parts.find((p) => p.type === "month")?.value;
+    const d = parts.find((p) => p.type === "day")?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch (_) {}
+  return nowDate.toISOString().split("T")[0];
+}
+
+function getMcDateDiffDays(todayStr, lastStr) {
+  const p1 = String(todayStr || "").split("-").map(Number);
+  const p2 = String(lastStr || "").split("-").map(Number);
+  if (p1.length !== 3 || p2.length !== 3 || p1.some(Number.isNaN) || p2.some(Number.isNaN)) return null;
+  return Math.round((Date.UTC(p1[0], p1[1] - 1, p1[2]) - Date.UTC(p2[0], p2[1] - 1, p2[2])) / (1000 * 60 * 60 * 24));
+}
+
+function isMcHoliday2x(dateStr) {
+  const parts = String(dateStr || "").split("-").map(Number);
+  return parts.length === 3 && parts[1] === 12 && parts[2] >= 1 && parts[2] <= 25;
+}
+
+exports.createTebexCheckout = onRequest({ cors: true, invoker: "public" }, (req, res) => {
+  cors(req, res, async () => {
+    if (req.method === "OPTIONS") return res.status(204).send("");
+    if (req.method !== "POST") return res.status(405).json({ error: "Method Not Allowed" });
+
+    try {
+      const { packageSlug, ign = "", promoCode = "", origin = "" } = req.body || {};
+      const pkg = DTS_TEBEX_PACKAGES[String(packageSlug || "").trim()];
+      if (!pkg) return res.status(400).json({ error: "Invalid Tebex package slug." });
+
+      const cleanIgn = String(ign || "").trim();
+      if (cleanIgn && !/^[a-zA-Z0-9_]{1,16}$/.test(cleanIgn)) {
+        return res.status(400).json({ error: "Invalid Minecraft username." });
+      }
+
+      const fallbackUrl = `https://dreamstimeskip.tebex.io/package/${pkg.slug}${cleanIgn ? `?ign=${encodeURIComponent(cleanIgn)}` : ""}`;
+      const publicToken = (process.env.TEBEX_PUBLIC_TOKEN || "").trim();
+      let pkgIds = {};
+      try {
+        if (process.env.TEBEX_PACKAGE_IDS_JSON) pkgIds = JSON.parse(process.env.TEBEX_PACKAGE_IDS_JSON);
+      } catch (_) {}
+
+      const packageId = pkgIds[pkg.slug];
+      if (publicToken && packageId) {
+        const siteOrigin = origin || req.headers.origin || "https://realunstoppable.store";
+        const basketRes = await fetch(`https://headless.tebex.io/api/accounts/${encodeURIComponent(publicToken)}/baskets`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            complete_url: `${siteOrigin}/dts.html?tebex=complete`,
+            cancel_url: `${siteOrigin}/dts.html?tebex=cancelled`,
+            complete_auto_redirect: true,
+            ...(cleanIgn ? { username: cleanIgn } : {})
+          })
+        });
+        if (basketRes.ok) {
+          const basketJson = await basketRes.json();
+          const ident = basketJson?.data?.ident;
+          if (ident) {
+            await fetch(`https://headless.tebex.io/api/baskets/${encodeURIComponent(ident)}/packages`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ package_id: packageId, quantity: 1 })
+            });
+            if (promoCode) {
+              try {
+                await fetch(`https://headless.tebex.io/api/accounts/${encodeURIComponent(publicToken)}/baskets/${encodeURIComponent(ident)}/coupons`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ coupon_code: String(promoCode).trim().toUpperCase() })
+                });
+              } catch (_) {}
+            }
+            return res.status(200).json({
+              mode: "embedded",
+              ident,
+              checkoutUrl: basketJson?.data?.links?.checkout || fallbackUrl,
+              fallbackUrl,
+              package: pkg
+            });
+          }
+        }
+      }
+
+      return res.status(200).json({ mode: "hosted", url: fallbackUrl, package: pkg });
+    } catch (err) {
+      console.error("createTebexCheckout Error:", err);
+      return res.status(500).json({ error: err.message });
+    }
+  });
+});
+
+exports.tebexWebhook = onRequest({ cors: true, invoker: "public" }, (req, res) => {
+  cors(req, res, async () => {
+    if (req.method === "OPTIONS") return res.status(204).send("");
+    if (req.method !== "POST") return res.status(405).json({ error: "Method Not Allowed" });
+
+    try {
+      const secret = (process.env.TEBEX_WEBHOOK_SECRET || "").trim();
+      const sig = req.headers["x-signature"];
+      const rawStr = req.rawBody ? req.rawBody.toString("utf8") : JSON.stringify(req.body || {});
+      if (secret) {
+        if (!sig) return res.status(401).json({ error: "Missing Tebex signature." });
+        const bodyHash = crypto.createHash("sha256").update(rawStr).digest("hex");
+        const expected = crypto.createHmac("sha256", secret).update(bodyHash).digest("hex");
+        const a = Buffer.from(String(sig), "utf8");
+        const b = Buffer.from(expected, "utf8");
+        if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+          return res.status(401).json({ error: "Invalid Tebex webhook signature." });
+        }
+      }
+
+      const payload = req.body || {};
+      if (payload.type === "validation.webhook" && payload.id) {
+        return res.status(200).json({ id: payload.id });
+      }
+
+      const db = admin.firestore();
+      if (payload.type === "payment.completed" || payload.type === "recurring-payment.renewed") {
+        const txId = String(payload.subject?.transaction_id || payload.id || `tebex_${Date.now()}`);
+        const username = String(
+          payload.subject?.customer?.username?.username ||
+          payload.subject?.player?.name ||
+          ""
+        ).trim();
+        const amount = Number(payload.subject?.price?.amount || 0);
+        await db.collection("tebex_orders").doc(txId).set({
+          transactionId: txId,
+          type: payload.type,
+          minecraftUsername: username,
+          amount,
+          currency: payload.subject?.price?.currency || "USD",
+          products: payload.subject?.products || [],
+          receivedAt: admin.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+
+        if (username) {
+          const linkSnap = await db.collection("minecraft_links").doc(username.toLowerCase()).get();
+          const uid = linkSnap.exists ? linkSnap.data()?.uid : null;
+          if (uid) {
+            const userSnap = await db.collection("users").doc(uid).get();
+            const currentPts = Number(userSnap.exists ? userSnap.data()?.pointsBalance : 0) || 0;
+            const bonusPts = Math.max(0, Math.floor(amount * 10));
+            await db.collection("users").doc(uid).set({
+              tebexLastPurchaseAt: admin.firestore.FieldValue.serverTimestamp(),
+              tebexLastTransactionId: txId,
+              pointsBalance: currentPts + bonusPts
+            }, { merge: true });
+          }
+        }
+      }
+
+      return res.status(200).json({ received: true });
+    } catch (err) {
+      console.error("tebexWebhook Error:", err);
+      return res.status(500).json({ error: err.message });
+    }
+  });
+});
+
+exports.recordMinecraftLogin = onRequest({ cors: true, invoker: "public" }, (req, res) => {
+  cors(req, res, async () => {
+    if (req.method === "OPTIONS") return res.status(204).send("");
+    if (req.method !== "POST") return res.status(405).json({ error: "Method Not Allowed" });
+
+    try {
+      const serverKey = (process.env.MINECRAFT_SERVER_API_KEY || "").trim();
+      const providedKey = String(
+        req.headers["x-mc-server-key"] ||
+        (req.headers.authorization?.startsWith("Server ") ? req.headers.authorization.slice(7) : "")
+      ).trim();
+
+      if (!serverKey) {
+        return res.status(503).json({ error: "MINECRAFT_SERVER_API_KEY is not configured." });
+      }
+      const a = Buffer.from(providedKey, "utf8");
+      const b = Buffer.from(serverKey, "utf8");
+      if (!providedKey || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        return res.status(401).json({ error: "Unauthorized Minecraft server key." });
+      }
+
+      const { ign = "", uuid = "", serverHost = "dts.realunstoppable.store", loginDate = "" } = req.body || {};
+      const cleanIgn = String(ign).trim();
+      if (!/^[a-zA-Z0-9_]{1,16}$/.test(cleanIgn)) {
+        return res.status(400).json({ error: "Valid Minecraft IGN (1-16 chars) is required." });
+      }
+
+      const db = admin.firestore();
+      const normalizedIgn = cleanIgn.toLowerCase();
+      const todayStr = /^\d{4}-\d{2}-\d{2}$/.test(String(loginDate)) ? String(loginDate) : getMcEasternDateString();
+
+      const result = await db.runTransaction(async (tx) => {
+        const streakRef = db.collection("minecraft_login_streaks").doc(normalizedIgn);
+        const linkRef = db.collection("minecraft_links").doc(normalizedIgn);
+        const [streakSnap, linkSnap] = await Promise.all([tx.get(streakRef), tx.get(linkRef)]);
+        const prev = streakSnap.exists ? streakSnap.data() : {};
+        const link = linkSnap.exists ? linkSnap.data() : null;
+        const linkedUid = link?.uid || null;
+
+        let userRef = null;
+        let userData = null;
+        let rankMultiplier = 1;
+        if (linkedUid) {
+          userRef = db.collection("users").doc(linkedUid);
+          const userSnap = await tx.get(userRef);
+          userData = userSnap.exists ? userSnap.data() : {};
+          const level = String(userData?.membershipLevel || userData?.plan || "").toLowerCase();
+          if (level.includes("elite") || level.includes("ultimate")) rankMultiplier = 2;
+          else if (level.includes("club") || level.includes("premium")) rankMultiplier = 1.5;
+        }
+
+        const prevStreak = Number(prev.currentStreak || userData?.minecraftLoginStreak?.currentStreak || 0);
+        const bestStreak = Math.max(prevStreak, Number(prev.bestStreak || userData?.minecraftLoginStreak?.bestStreak || 0));
+        const totalLogins = Number(prev.totalLogins || 0);
+        const lastLoginDate = prev.lastLoginDate || userData?.minecraftLoginStreak?.lastLoginDate || "";
+        const holiday2x = isMcHoliday2x(todayStr);
+        const multiplier = rankMultiplier * (holiday2x ? 2 : 1);
+
+        const alreadyLoggedToday = Boolean(lastLoginDate && lastLoginDate === todayStr);
+        let newStreak = prevStreak || 1;
+        let newBest = Math.max(bestStreak, newStreak);
+        let pointsAwarded = 0;
+
+        if (!alreadyLoggedToday) {
+          const diff = lastLoginDate ? getMcDateDiffDays(todayStr, lastLoginDate) : null;
+          newStreak = diff === 1 ? prevStreak + 1 : 1;
+          newBest = Math.max(bestStreak, newStreak);
+        }
+
+        const reward = MC_LOGIN_REWARDS_30[(Math.max(1, newStreak) - 1) % MC_LOGIN_REWARDS_30.length];
+        if (!alreadyLoggedToday) {
+          const weeklyBonus = newStreak % 7 === 0 ? 50 : 0;
+          pointsAwarded = Math.round(((reward?.points || 20) + weeklyBonus) * multiplier);
+        }
+
+        const commands = !alreadyLoggedToday && reward?.mcItem
+          ? [`give ${cleanIgn} ${reward.mcItem} ${reward.qty || 1}`]
+          : [];
+
+        tx.set(streakRef, {
+          ign: cleanIgn,
+          normalizedIgn,
+          uuid: uuid || prev.uuid || null,
+          uid: linkedUid,
+          serverHost,
+          currentStreak: newStreak,
+          bestStreak: newBest,
+          totalLogins: totalLogins + 1,
+          lastLoginDate: todayStr,
+          lastRewardName: reward.name,
+          isHoliday2x: holiday2x,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+
+        if (linkSnap.exists) {
+          tx.set(linkRef, {
+            minecraftLoginStreak: {
+              currentStreak: newStreak,
+              bestStreak: newBest,
+              totalLogins: totalLogins + 1,
+              lastLoginDate: todayStr,
+              serverHost,
+              isHoliday2x: holiday2x
+            }
+          }, { merge: true });
+        }
+
+        if (userRef && userData) {
+          tx.set(userRef, {
+            pointsBalance: (Number(userData.pointsBalance) || 0) + pointsAwarded,
+            minecraftLoginStreak: {
+              ign: cleanIgn,
+              currentStreak: newStreak,
+              bestStreak: newBest,
+              totalLogins: totalLogins + 1,
+              lastLoginDate: todayStr,
+              lastRewardName: reward.name,
+              serverHost,
+              isHoliday2x: holiday2x,
+              syncedAt: new Date().toISOString()
+            }
+          }, { merge: true });
+
+          if (pointsAwarded > 0) {
+            tx.set(db.collection("reward_transactions").doc(), {
+              userId: linkedUid,
+              amount: pointsAwarded,
+              reason: `Minecraft Server Login Streak (Day ${newStreak}${holiday2x ? " • 2X Holiday" : ""})`,
+              source: "minecraft_server",
+              createdAt: admin.firestore.FieldValue.serverTimestamp()
+            });
+          }
+        }
+
+        return {
+          success: true,
+          ign: cleanIgn,
+          linked: Boolean(linkedUid),
+          alreadyLoggedToday,
+          previousStreak: prevStreak,
+          currentStreak: newStreak,
+          bestStreak: newBest,
+          totalLogins: totalLogins + 1,
+          lastLoginDate: todayStr,
+          isHoliday2x: holiday2x,
+          multiplier,
+          pointsAwarded,
+          reward,
+          commands
+        };
+      });
+
+      return res.status(200).json(result);
+    } catch (err) {
+      console.error("recordMinecraftLogin Error:", err);
+      return res.status(500).json({ error: err.message });
+    }
+  });
+});
+
+exports.getMinecraftLoginStreak = onRequest({ cors: true, invoker: "public" }, (req, res) => {
+  cors(req, res, async () => {
+    if (req.method === "OPTIONS") return res.status(204).send("");
+    if (req.method !== "GET" && req.method !== "POST") return res.status(405).json({ error: "Method Not Allowed" });
+
+    try {
+      const db = admin.firestore();
+      let cleanIgn = String((req.method === "POST" ? req.body?.ign : req.query?.ign) || "").trim();
+      const todayStr = getMcEasternDateString();
+
+      if (!cleanIgn && req.headers.authorization?.startsWith("Bearer ")) {
+        const decoded = await admin.auth().verifyIdToken(req.headers.authorization.split("Bearer ")[1]);
+        const userSnap = await db.collection("users").doc(decoded.uid).get();
+        const userData = userSnap.exists ? userSnap.data() : {};
+        cleanIgn = String(userData?.socials?.minecraft || userData?.minecraftUsername || "").trim();
+        if (!cleanIgn) {
+          return res.status(200).json({
+            linked: false,
+            ign: "",
+            currentStreak: 0,
+            bestStreak: 0,
+            totalLogins: 0,
+            todayStr,
+            isHoliday2x: isMcHoliday2x(todayStr),
+            nextReward: MC_LOGIN_REWARDS_30[0]
+          });
+        }
+      }
+
+      if (!/^[a-zA-Z0-9_]{1,16}$/.test(cleanIgn)) {
+        return res.status(400).json({ error: "Provide valid Minecraft IGN or Bearer token." });
+      }
+
+      const key = cleanIgn.toLowerCase();
+      const [streakSnap, linkSnap] = await Promise.all([
+        db.collection("minecraft_login_streaks").doc(key).get(),
+        db.collection("minecraft_links").doc(key).get()
+      ]);
+
+      const sData = streakSnap.exists ? streakSnap.data() : {};
+      const lData = linkSnap.exists ? linkSnap.data() : {};
+      const streak = Number(sData.currentStreak || lData?.minecraftLoginStreak?.currentStreak || 0);
+      const bestStreak = Number(sData.bestStreak || lData?.minecraftLoginStreak?.bestStreak || streak);
+      const totalLogins = Number(sData.totalLogins || lData?.minecraftLoginStreak?.totalLogins || 0);
+      const lastLoginDate = sData.lastLoginDate || lData?.minecraftLoginStreak?.lastLoginDate || "";
+      const nextDay = lastLoginDate === todayStr ? streak : streak + 1;
+
+      return res.status(200).json({
+        ign: lData.minecraftUsername || sData.ign || cleanIgn,
+        linked: Boolean(lData.uid || sData.uid),
+        currentStreak: streak,
+        bestStreak,
+        totalLogins,
+        lastLoginDate,
+        todayCompleted: lastLoginDate === todayStr,
+        todayStr,
+        serverHost: sData.serverHost || "dts.realunstoppable.store",
+        isHoliday2x: isMcHoliday2x(todayStr),
+        nextReward: MC_LOGIN_REWARDS_30[(Math.max(1, nextDay) - 1) % MC_LOGIN_REWARDS_30.length]
+      });
+    } catch (err) {
+      console.error("getMinecraftLoginStreak Error:", err);
+      return res.status(500).json({ error: err.message });
+    }
+  });
+});

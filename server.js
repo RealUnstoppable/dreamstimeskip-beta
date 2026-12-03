@@ -2,6 +2,7 @@ import dotenv from "dotenv";
 dotenv.config({ path: [".env.local", ".env"] });
 
 import express from "express";
+import crypto from "crypto";
 import cors from "cors";
 import Stripe from "stripe";
 import path from "path";
@@ -13,6 +14,14 @@ import { createMedixlyCheckoutSession, handleMedixlyWebhookEvent } from "./backe
 import { adminDb, admin, FieldValue } from "./dist/lib/firebase-admin.js";
 import { STRIPE_PRODUCTS, getStripePriceId } from "./js/stripe-config.js";
 import { validateSeasonalPromoCode } from "./js/holiday-promo.js";
+import { getTebexPackageBySlug, buildTebexPackageUrl, isValidMinecraftIgn } from "./js/tebex-store.js";
+import {
+  MC_SERVER_IP,
+  getEasternDateString,
+  isHoliday2xWindow,
+  getRewardForStreakDay,
+  computeMinecraftLoginStreakUpdate
+} from "./js/minecraft-streak-utils.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -499,6 +508,355 @@ app.post(["/stripe-webhook", "/api/stripe-webhook"], async (req, res) => {
     return res.json({ received: true });
   } catch (err) {
     console.error("Webhook processing error:", err.message);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ========================================================
+// TEBEX STOREFRONT CHECKOUT BASKET & WEBHOOK ROUTES
+// ========================================================
+app.post("/api/tebex/checkout", async (req, res) => {
+  try {
+    const { packageSlug, ign = "", promoCode = "", origin = "" } = req.body || {};
+    const pkg = getTebexPackageBySlug(packageSlug);
+    if (!pkg) {
+      return res.status(400).json({ error: "Invalid Tebex package slug." });
+    }
+
+    const cleanIgn = String(ign || "").trim();
+    if (cleanIgn && !isValidMinecraftIgn(cleanIgn)) {
+      return res.status(400).json({ error: "Invalid Minecraft username format." });
+    }
+
+    const fallbackUrl = buildTebexPackageUrl(pkg.slug, cleanIgn);
+    const publicToken = (process.env.TEBEX_PUBLIC_TOKEN || "").trim();
+    let packageIdMap = {};
+    try {
+      if (process.env.TEBEX_PACKAGE_IDS_JSON) {
+        packageIdMap = JSON.parse(process.env.TEBEX_PACKAGE_IDS_JSON);
+      }
+    } catch (_) {}
+
+    const packageId = packageIdMap[pkg.slug];
+    if (publicToken && packageId) {
+      const siteOrigin = origin || req.headers.origin || "https://realunstoppable.store";
+      const basketResp = await fetch(`https://headless.tebex.io/api/accounts/${encodeURIComponent(publicToken)}/baskets`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          complete_url: `${siteOrigin}/dts.html?tebex=complete`,
+          cancel_url: `${siteOrigin}/dts.html?tebex=cancelled`,
+          complete_auto_redirect: true,
+          ...(cleanIgn ? { username: cleanIgn } : {})
+        })
+      });
+
+      if (basketResp.ok) {
+        const basketData = await basketResp.json();
+        const ident = basketData?.data?.ident;
+        if (ident) {
+          await fetch(`https://headless.tebex.io/api/baskets/${encodeURIComponent(ident)}/packages`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ package_id: packageId, quantity: 1 })
+          });
+          if (promoCode) {
+            const promoCheck = validateSeasonalPromoCode(promoCode);
+            if (promoCheck.valid) {
+              try {
+                await fetch(`https://headless.tebex.io/api/accounts/${encodeURIComponent(publicToken)}/baskets/${encodeURIComponent(ident)}/coupons`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ coupon_code: promoCheck.code })
+                });
+              } catch (_) {}
+            }
+          }
+          return res.json({
+            mode: "embedded",
+            ident,
+            checkoutUrl: basketData?.data?.links?.checkout || fallbackUrl,
+            fallbackUrl,
+            package: pkg
+          });
+        }
+      }
+    }
+
+    return res.json({
+      mode: "hosted",
+      url: fallbackUrl,
+      package: pkg
+    });
+  } catch (err) {
+    console.error("Tebex checkout error:", err.message);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/tebex/webhook", async (req, res) => {
+  try {
+    const webhookSecret = (process.env.TEBEX_WEBHOOK_SECRET || "").trim();
+    const signature = req.headers["x-signature"];
+    const rawStr = req.rawBody ? req.rawBody.toString("utf8") : JSON.stringify(req.body || {});
+
+    if (webhookSecret) {
+      if (!signature) {
+        return res.status(401).json({ error: "Missing Tebex signature." });
+      }
+      const bodyHash = crypto.createHash("sha256").update(rawStr).digest("hex");
+      const expectedSig = crypto.createHmac("sha256", webhookSecret).update(bodyHash).digest("hex");
+      const a = Buffer.from(String(signature), "utf8");
+      const b = Buffer.from(expectedSig, "utf8");
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        return res.status(401).json({ error: "Invalid Tebex webhook signature." });
+      }
+    }
+
+    const payload = req.body || {};
+    if (payload.type === "validation.webhook" && payload.id) {
+      return res.json({ id: payload.id });
+    }
+
+    if (typeof adminDb !== "undefined" && adminDb && (payload.type === "payment.completed" || payload.type === "recurring-payment.renewed")) {
+      const txId = String(payload.subject?.transaction_id || payload.id || `tebex_${Date.now()}`);
+      const username = String(
+        payload.subject?.customer?.username?.username ||
+        payload.subject?.player?.name ||
+        ""
+      ).trim();
+      const amount = Number(payload.subject?.price?.amount || 0);
+      const normalizedIgn = username.toLowerCase();
+
+      await adminDb.collection("tebex_orders").doc(txId).set({
+        transactionId: txId,
+        type: payload.type,
+        minecraftUsername: username,
+        amount,
+        currency: payload.subject?.price?.currency || "USD",
+        products: payload.subject?.products || [],
+        receivedAt: FieldValue ? FieldValue.serverTimestamp() : new Date()
+      }, { merge: true });
+
+      if (normalizedIgn) {
+        const linkSnap = await adminDb.collection("minecraft_links").doc(normalizedIgn).get();
+        const linkedUid = linkSnap.exists ? linkSnap.data()?.uid : null;
+        if (linkedUid) {
+          const pts = Math.max(0, Math.floor(amount * 10));
+          await adminDb.collection("users").doc(linkedUid).set({
+            tebexLastPurchaseAt: FieldValue ? FieldValue.serverTimestamp() : new Date(),
+            tebexLastTransactionId: txId,
+            ...(pts > 0 && FieldValue ? { pointsBalance: FieldValue.increment(pts) } : {})
+          }, { merge: true });
+        }
+      }
+    }
+
+    return res.json({ received: true });
+  } catch (err) {
+    console.error("Tebex webhook error:", err.message);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ========================================================
+// LIVE MINECRAFT SERVER LOGIN STREAK API ROUTES
+// ========================================================
+app.post("/api/minecraft/login", async (req, res) => {
+  try {
+    const serverKey = (process.env.MINECRAFT_SERVER_API_KEY || "").trim();
+    const providedKey = String(
+      req.headers["x-mc-server-key"] ||
+      (req.headers.authorization?.startsWith("Server ") ? req.headers.authorization.slice(7) : "")
+    ).trim();
+
+    if (!serverKey) {
+      return res.status(503).json({ error: "MINECRAFT_SERVER_API_KEY is not configured on the backend." });
+    }
+    const a = Buffer.from(providedKey, "utf8");
+    const b = Buffer.from(serverKey, "utf8");
+    if (!providedKey || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return res.status(401).json({ error: "Unauthorized Minecraft server key." });
+    }
+
+    const { ign = "", uuid = "", serverHost = MC_SERVER_IP, loginDate = "" } = req.body || {};
+    const cleanIgn = String(ign).trim();
+    if (!isValidMinecraftIgn(cleanIgn)) {
+      return res.status(400).json({ error: "Valid Minecraft IGN (1-16 chars) is required." });
+    }
+    if (!adminDb) {
+      return res.status(503).json({ error: "Firestore Admin SDK unavailable." });
+    }
+
+    const normalizedIgn = cleanIgn.toLowerCase();
+    const todayStr = /^\d{4}-\d{2}-\d{2}$/.test(String(loginDate)) ? String(loginDate) : getEasternDateString();
+
+    const result = await adminDb.runTransaction(async (tx) => {
+      const streakRef = adminDb.collection("minecraft_login_streaks").doc(normalizedIgn);
+      const linkRef = adminDb.collection("minecraft_links").doc(normalizedIgn);
+      const [streakSnap, linkSnap] = await Promise.all([tx.get(streakRef), tx.get(linkRef)]);
+
+      const prevData = streakSnap.exists ? streakSnap.data() : {};
+      const linkData = linkSnap.exists ? linkSnap.data() : null;
+      const linkedUid = linkData?.uid || null;
+
+      let userRef = null;
+      let userData = null;
+      let rankMultiplier = 1;
+      if (linkedUid) {
+        userRef = adminDb.collection("users").doc(linkedUid);
+        const userSnap = await tx.get(userRef);
+        userData = userSnap.exists ? userSnap.data() : {};
+        const level = String(userData?.membershipLevel || userData?.plan || "").toLowerCase();
+        if (level.includes("elite") || level.includes("ultimate")) rankMultiplier = 2;
+        else if (level.includes("club") || level.includes("premium")) rankMultiplier = 1.5;
+      }
+
+      const update = computeMinecraftLoginStreakUpdate({
+        prevStreak: prevData.currentStreak || userData?.minecraftLoginStreak?.currentStreak || 0,
+        bestStreak: prevData.bestStreak || userData?.minecraftLoginStreak?.bestStreak || 0,
+        totalLogins: prevData.totalLogins || 0,
+        lastLoginDate: prevData.lastLoginDate || userData?.minecraftLoginStreak?.lastLoginDate || "",
+        todayStr,
+        rankMultiplier,
+        ign: cleanIgn
+      });
+
+      const streakPayload = {
+        ign: cleanIgn,
+        normalizedIgn,
+        uuid: uuid || prevData.uuid || null,
+        uid: linkedUid,
+        serverHost,
+        currentStreak: update.currentStreak,
+        bestStreak: update.bestStreak,
+        totalLogins: update.totalLogins,
+        lastLoginDate: update.lastLoginDate,
+        lastRewardName: update.reward?.name || null,
+        lastRewardDay: update.currentStreak,
+        isHoliday2x: update.isHoliday2x,
+        updatedAt: FieldValue ? FieldValue.serverTimestamp() : new Date()
+      };
+
+      tx.set(streakRef, streakPayload, { merge: true });
+
+      if (linkSnap.exists) {
+        tx.set(linkRef, {
+          minecraftLoginStreak: {
+            currentStreak: update.currentStreak,
+            bestStreak: update.bestStreak,
+            lastLoginDate: update.lastLoginDate,
+            totalLogins: update.totalLogins,
+            serverHost,
+            isHoliday2x: update.isHoliday2x
+          }
+        }, { merge: true });
+      }
+
+      if (userRef && userData) {
+        const nextPoints = (Number(userData.pointsBalance) || 0) + (update.pointsAwarded || 0);
+        tx.set(userRef, {
+          pointsBalance: nextPoints,
+          minecraftLoginStreak: {
+            ign: cleanIgn,
+            currentStreak: update.currentStreak,
+            bestStreak: update.bestStreak,
+            totalLogins: update.totalLogins,
+            lastLoginDate: update.lastLoginDate,
+            lastRewardName: update.reward?.name || null,
+            serverHost,
+            isHoliday2x: update.isHoliday2x,
+            syncedAt: new Date().toISOString()
+          }
+        }, { merge: true });
+
+        if (update.pointsAwarded > 0) {
+          const txRef = adminDb.collection("reward_transactions").doc();
+          tx.set(txRef, {
+            userId: linkedUid,
+            amount: update.pointsAwarded,
+            reason: `Minecraft Server Login Streak (Day ${update.currentStreak}${update.isHoliday2x ? " • 2X Holiday" : ""})`,
+            source: "minecraft_server",
+            createdAt: FieldValue ? FieldValue.serverTimestamp() : new Date()
+          });
+        }
+      }
+
+      return {
+        success: true,
+        ign: cleanIgn,
+        linked: Boolean(linkedUid),
+        ...update
+      };
+    });
+
+    return res.json(result);
+  } catch (err) {
+    console.error("Minecraft login streak error:", err.message);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/minecraft/login-streak", async (req, res) => {
+  try {
+    if (!adminDb) {
+      return res.status(503).json({ error: "Firestore Admin SDK unavailable." });
+    }
+    let cleanIgn = String(req.query.ign || "").trim();
+    const todayStr = getEasternDateString();
+
+    if (!cleanIgn && req.headers.authorization?.startsWith("Bearer ") && admin) {
+      const token = req.headers.authorization.slice(7);
+      const decoded = await admin.auth().verifyIdToken(token);
+      const userSnap = await adminDb.collection("users").doc(decoded.uid).get();
+      const userData = userSnap.exists ? userSnap.data() : {};
+      cleanIgn = String(userData?.socials?.minecraft || userData?.minecraftUsername || "").trim();
+      if (!cleanIgn) {
+        return res.json({
+          linked: false,
+          ign: "",
+          currentStreak: 0,
+          bestStreak: 0,
+          totalLogins: 0,
+          todayStr,
+          isHoliday2x: isHoliday2xWindow(todayStr),
+          nextReward: getRewardForStreakDay(1)
+        });
+      }
+    }
+
+    if (!isValidMinecraftIgn(cleanIgn)) {
+      return res.status(400).json({ error: "Provide ?ign=<MinecraftUsername> or a Bearer token." });
+    }
+
+    const normalizedIgn = cleanIgn.toLowerCase();
+    const [streakSnap, linkSnap] = await Promise.all([
+      adminDb.collection("minecraft_login_streaks").doc(normalizedIgn).get(),
+      adminDb.collection("minecraft_links").doc(normalizedIgn).get()
+    ]);
+
+    const sData = streakSnap.exists ? streakSnap.data() : {};
+    const lData = linkSnap.exists ? linkSnap.data() : {};
+    const streak = Number(sData.currentStreak || lData?.minecraftLoginStreak?.currentStreak || 0);
+    const bestStreak = Number(sData.bestStreak || lData?.minecraftLoginStreak?.bestStreak || streak);
+    const totalLogins = Number(sData.totalLogins || lData?.minecraftLoginStreak?.totalLogins || 0);
+    const lastLoginDate = sData.lastLoginDate || lData?.minecraftLoginStreak?.lastLoginDate || "";
+
+    return res.json({
+      ign: lData.minecraftUsername || sData.ign || cleanIgn,
+      linked: Boolean(lData.uid || sData.uid),
+      currentStreak: streak,
+      bestStreak,
+      totalLogins,
+      lastLoginDate,
+      todayCompleted: lastLoginDate === todayStr,
+      todayStr,
+      serverHost: sData.serverHost || MC_SERVER_IP,
+      isHoliday2x: isHoliday2xWindow(todayStr),
+      nextReward: getRewardForStreakDay(lastLoginDate === todayStr ? streak : streak + 1)
+    });
+  } catch (err) {
+    console.error("Get MC login streak error:", err.message);
     return res.status(500).json({ error: err.message });
   }
 });

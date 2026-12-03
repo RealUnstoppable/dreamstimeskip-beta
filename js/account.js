@@ -2955,6 +2955,37 @@ export function renderMinecraftGrid(user, checkinData) {
 
 let isCheckinClaimInProgress = false;
 
+export function updateMinecraftServerStreakUI(profile = currentUserData, remoteStats = null) {
+    const ignEl = document.getElementById('mc-dashboard-linked-ign');
+    const headEl = document.getElementById('mc-dashboard-head');
+    const serverStreakEl = document.getElementById('mc-server-streak-count');
+    const lastLoginEl = document.getElementById('mc-server-last-login');
+    const billingIgnEl = document.getElementById('billing-mc-ign');
+
+    const ign = (
+        remoteStats?.ign ||
+        profile?.socials?.minecraft ||
+        profile?.minecraftUsername ||
+        ''
+    ).trim();
+
+    if (ignEl) ignEl.textContent = ign || 'Not linked (Link in Settings)';
+    if (billingIgnEl) billingIgnEl.textContent = ign || 'Not linked yet';
+    if (headEl) {
+        const avatarTarget = ign || 'Steve';
+        headEl.src = `https://mc-heads.net/avatar/${encodeURIComponent(avatarTarget)}/32`;
+    }
+
+    const mcData = remoteStats || profile?.minecraftLoginStreak || {};
+    const serverStreak = Number(mcData.currentStreak || 0);
+    if (serverStreakEl) serverStreakEl.textContent = serverStreak;
+    if (lastLoginEl) {
+        lastLoginEl.textContent = mcData.lastLoginDate
+            ? `${mcData.lastLoginDate}${mcData.totalLogins ? ` (${mcData.totalLogins} logins)` : ''}`
+            : (ign ? 'Log in on dts.realunstoppable.store' : 'Link IGN to track');
+    }
+}
+
 export function updateCheckinUI(user, checkinData) {
     const streakDisplay = document.getElementById('check-in-streak');
     const modalStreakDisplay = document.getElementById('mc-modal-streak-count');
@@ -3042,6 +3073,7 @@ export function updateCheckinUI(user, checkinData) {
         }
     }
 
+    updateMinecraftServerStreakUI(currentUserData);
     renderMinecraftGrid(user, checkinData);
 }
 
@@ -3169,6 +3201,19 @@ export function triggerFlareAnimation(streak, rewardItem, previousStreak = Math.
 export function initDailyCheckin(user, userData) {
     const checkinData = getUserCheckinData(user, userData);
     updateCheckinUI(user, checkinData);
+    updateMinecraftServerStreakUI(userData || currentUserData);
+
+    const linkedIgn = (userData?.socials?.minecraft || userData?.minecraftUsername || currentUserData?.socials?.minecraft || currentUserData?.minecraftUsername || '').trim();
+    if (linkedIgn && typeof fetch === 'function' && typeof window !== 'undefined' && window.location?.protocol !== 'about:') {
+        fetch(`https://us-central1-dts-hub-website.cloudfunctions.net/getMinecraftLoginStreak?ign=${encodeURIComponent(linkedIgn)}`)
+            .then((r) => (r && r.ok ? r.json() : null))
+            .then((stats) => {
+                if (stats && !stats.error) {
+                    updateMinecraftServerStreakUI(userData || currentUserData, stats);
+                }
+            })
+            .catch(() => {});
+    }
 
     // Daily Claim buttons (AudioContext resumed on user click without toggle button)
 

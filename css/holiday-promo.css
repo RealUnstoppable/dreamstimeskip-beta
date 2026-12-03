@@ -6,7 +6,9 @@
  */
 
 .holiday-hub-section {
+    width: 100%;
     max-width: 1200px;
+    min-width: 0;
     margin: 24px auto 36px;
     padding: 0 20px;
     box-sizing: border-box;
@@ -19,6 +21,9 @@
 
 .holiday-card {
     position: relative;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
     overflow: hidden;
     border-radius: 20px;
     padding: 26px 28px;
@@ -381,20 +386,70 @@
     list-style: none;
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    justify-content: space-between;
+    gap: 10px;
     cursor: pointer;
-    padding: 8px 14px;
+    padding: 9px 14px;
     border-radius: 10px;
     background: rgba(255, 255, 255, 0.06);
     border: 1px solid rgba(255, 255, 255, 0.14);
     color: #f8fafc;
     font-size: 0.86rem;
     font-weight: 700;
-    min-block-size: 38px;
+    min-block-size: 40px;
+    max-width: 100%;
+    touch-action: manipulation;
+}
+
+.holiday-calendar-chevron {
+    transition: transform 0.2s ease;
+    flex-shrink: 0;
+}
+
+.holiday-calendar-details[open] .holiday-calendar-chevron {
+    transform: rotate(180deg);
 }
 
 .holiday-calendar-toggle::-webkit-details-marker {
     display: none;
+}
+
+.holiday-carousel-shell {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+}
+
+.holiday-carousel-controls {
+    display: none;
+}
+
+.holiday-carousel-btn {
+    min-inline-size: 38px;
+    min-block-size: 38px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.08);
+    color: #f8fafc;
+    font-size: 1.15rem;
+    font-weight: 700;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.holiday-carousel-btn:hover {
+    background: rgba(255, 255, 255, 0.16);
+    border-color: rgba(255, 255, 255, 0.32);
+}
+
+.holiday-carousel-btn:focus-visible {
+    outline: 3px solid #facc15;
+    outline-offset: 2px;
 }
 
 .holiday-days-grid {
@@ -597,12 +652,134 @@ body[data-theme="white"] .holiday-inline-apply-btn {
     border-color: #0f172a;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px) {
+    .holiday-hub-section {
+        margin: 16px auto;
+        padding: 0 14px;
+    }
+
     .holiday-card {
-        padding: 20px 18px;
+        padding: 18px 16px;
+        border-radius: 16px;
+    }
+
+    .holiday-card-top {
+        gap: 14px;
+    }
+
+    .holiday-heading {
+        font-size: clamp(1.22rem, 5.2vw, 1.55rem);
+        line-height: 1.2;
+    }
+
+    .holiday-subtext {
+        font-size: 0.88rem;
+        margin-bottom: 12px;
+    }
+
+    .holiday-action-row {
+        gap: 8px;
+    }
+
+    .holiday-copy-btn,
+    .holiday-cta-link {
+        width: 100%;
+        justify-content: center;
+    }
+
+    .holiday-code-chip {
+        width: 100%;
+        justify-content: space-between;
     }
 
     .holiday-timer-col {
         flex: 1 1 100%;
+        min-width: 0;
+        padding: 10px 12px;
+        gap: 6px;
+    }
+
+    .holiday-timer-unit {
+        padding: 6px 2px;
+    }
+
+    .holiday-timer-num {
+        font-size: 1.05rem;
+    }
+
+    .holiday-next-note {
+        font-size: 0.76rem;
+        padding-top: 6px;
+    }
+
+    .holiday-calendar-toggle {
+        width: 100%;
+        font-size: 0.82rem;
+        padding: 10px 12px;
+        text-align: left;
+    }
+
+    .holiday-roadmap,
+    .holiday-days-grid {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        overscroll-behavior-x: contain;
+        gap: 10px;
+        padding-bottom: 8px;
+        margin-top: 12px;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .holiday-roadmap {
+        margin-top: 14px;
+        padding-top: 12px;
+    }
+
+    .holiday-roadmap::-webkit-scrollbar,
+    .holiday-days-grid::-webkit-scrollbar {
+        display: none;
+    }
+
+    .holiday-stage-pill {
+        flex: 0 0 min(230px, 74%);
+        scroll-snap-align: start;
+        padding: 10px 12px;
+    }
+
+    .holiday-day-tile {
+        flex: 0 0 min(244px, 78%);
+        scroll-snap-align: start;
+        padding: 12px;
+    }
+
+    .holiday-carousel-controls {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 6px;
+    }
+
+    .holiday-carousel-hint {
+        font-size: 0.75rem;
+        color: #94a3b8;
+    }
+
+    .holiday-carousel-btns {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+    }
+}
+
+@media (max-width: 767px) and (prefers-reduced-motion: no-preference) {
+    .holiday-roadmap,
+    .holiday-days-grid {
+        scroll-behavior: smooth;
     }
 }

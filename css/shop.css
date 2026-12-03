@@ -1325,6 +1325,7 @@ textarea#review-text:focus {
     align-items: center;
     padding: 12px 18px;
     gap: 12px;
+    min-width: 0;
 }
 
 .shop-search-row .spotlight-icon {
@@ -1334,6 +1335,8 @@ textarea#review-text:focus {
 
 .shop-search-row .spotlight-input {
     flex: 1;
+    min-width: 0;
+    width: 100%;
     background: transparent;
     border: none;
     color: #fff;
@@ -1362,6 +1365,26 @@ textarea#review-text:focus {
     transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
     box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
     flex-shrink: 0;
+}
+
+@media (max-width: 480px) {
+    .shop-search-container {
+        padding: 0 14px;
+    }
+
+    .shop-search-row {
+        padding: 10px 12px;
+        gap: 8px;
+    }
+
+    .shop-search-row .spotlight-input {
+        font-size: 0.95rem;
+    }
+
+    .shop-search-action-btn {
+        padding: 9px 12px;
+        font-size: 0.85rem;
+    }
 }
 
 .shop-search-action-btn:hover {
@@ -1823,4 +1846,280 @@ textarea#review-text:focus {
     min-width: 18px;
     text-align: center;
 }
+
+/* ============================================================
+   DREAMS TIMESKIP x TEBEX MINECRAFT STOREFRONT SPOTLIGHT
+   ============================================================ */
+.tebex-storefront-spotlight {
+    max-width: 1200px;
+    margin: 0 auto 38px;
+    padding: 24px 20px;
+    box-sizing: border-box;
+    border-radius: 20px;
+    border: 1px solid rgba(34, 197, 94, 0.28);
+    background:
+        radial-gradient(circle at 90% 10%, rgba(16, 185, 129, 0.14) 0%, transparent 45%),
+        radial-gradient(circle at 10% 90%, rgba(245, 158, 11, 0.1) 0%, transparent 45%),
+        rgba(15, 20, 18, 0.85);
+}
+
+.tebex-spotlight-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 18px;
+}
+
+.tebex-eyebrow {
+    display: inline-block;
+    font-size: 0.75rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #4ade80;
+    margin-bottom: 4px;
+}
+
+.tebex-spotlight-title {
+    font-size: 1.55rem;
+    font-weight: 800;
+    color: #fff;
+    margin: 0 0 6px;
+}
+
+.tebex-spotlight-sub {
+    color: #cbd5e1;
+    font-size: 0.92rem;
+    margin: 0;
+    line-height: 1.45;
+}
+
+.tebex-spotlight-sub code {
+    color: #86efac;
+    background: rgba(34, 197, 94, 0.12);
+    padding: 2px 6px;
+    border-radius: 6px;
+}
+
+.tebex-full-store-link {
+    color: #fbbf24;
+    font-size: 0.88rem;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.tebex-full-store-link:hover {
+    text-decoration: underline;
+}
+
+.tebex-ign-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 12px 14px;
+    margin-bottom: 18px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.tebex-ign-label {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: #e2e8f0;
+}
+
+.tebex-ign-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 240px;
+    min-width: 0;
+}
+
+.tebex-ign-input {
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(0, 0, 0, 0.35);
+    color: #fff;
+    font-size: 0.9rem;
+}
+
+.tebex-ign-btn {
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 1px solid rgba(34, 197, 94, 0.45);
+    background: #16a34a;
+    color: #fff;
+    font-size: 0.84rem;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.tebex-ign-status {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #94a3b8;
+}
+
+.tebex-ign-status.is-success {
+    color: #4ade80;
+}
+
+.tebex-ign-status.is-error {
+    color: #f87171;
+}
+
+.tebex-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+    gap: 16px;
+}
+
+.tebex-store-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 16px;
+    border-radius: 14px;
+    background: rgba(20, 24, 22, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.tebex-store-card.is-featured {
+    border-color: rgba(250, 204, 21, 0.55);
+    box-shadow: 0 10px 28px rgba(250, 204, 21, 0.12);
+}
+
+.tebex-card-top-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.7rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.tebex-card-badge {
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(34, 197, 94, 0.16);
+    color: #86efac;
+}
+
+.tebex-store-card.is-featured .tebex-card-badge {
+    background: rgba(250, 204, 21, 0.2);
+    color: #fde047;
+}
+
+.tebex-card-cat {
+    color: #94a3b8;
+}
+
+.tebex-card-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.tebex-card-icon {
+    font-size: 1.55rem;
+    line-height: 1;
+}
+
+.tebex-card-title {
+    margin: 0;
+    font-size: 1.08rem;
+    color: #fff;
+}
+
+.tebex-card-duration {
+    font-size: 0.76rem;
+    color: #94a3b8;
+}
+
+.tebex-card-desc {
+    font-size: 0.84rem;
+    color: #cbd5e1;
+    line-height: 1.45;
+    margin: 0;
+}
+
+.tebex-card-perks {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 0.78rem;
+    color: #e2e8f0;
+}
+
+.tebex-card-perks span {
+    color: #4ade80;
+    margin-right: 4px;
+}
+
+.tebex-card-footer {
+    margin-top: 8px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.tebex-card-term {
+    display: block;
+    font-size: 0.72rem;
+    color: #94a3b8;
+}
+
+.tebex-checkout-cta {
+    text-decoration: none;
+    font-size: 0.82rem;
+    padding: 8px 14px !important;
+    white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+    .tebex-storefront-spotlight {
+        margin: 0 14px 28px;
+        padding: 18px 14px;
+    }
+
+    .tebex-cards-grid {
+        display: flex;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        overscroll-behavior-x: contain;
+        gap: 12px;
+        padding-bottom: 8px;
+        scrollbar-width: none;
+    }
+
+    .tebex-cards-grid::-webkit-scrollbar {
+        display: none;
+    }
+
+    .tebex-store-card {
+        flex: 0 0 min(268px, 82%);
+        scroll-snap-align: start;
+    }
+}
+
 

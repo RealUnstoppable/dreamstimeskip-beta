@@ -208,6 +208,34 @@ describe('Holiday UI Mounting & Cross-Site Integration', () => {
         expect(detailsEl.hasAttribute('open')).toBe(true);
     });
 
+    test('collapses 12-day calendar by default on mobile viewports and compact mounts', () => {
+        const originalInnerWidth = window.innerWidth;
+        try {
+            Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true, writable: true });
+            const mount = document.getElementById('mount');
+            mountHolidayPromo(mount, {
+                variant: 'full',
+                now: new Date('2026-12-03T10:00:00-05:00')
+            });
+
+            const mobileDetails = mount.querySelector('.holiday-calendar-details');
+            expect(mobileDetails).not.toBeNull();
+            expect(mobileDetails.hasAttribute('open')).toBe(false);
+            expect(mount.querySelectorAll('.holiday-carousel-controls')).toHaveLength(2);
+            expect(mount.querySelectorAll('.holiday-day-tile')).toHaveLength(12);
+
+            Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true, writable: true });
+            mountHolidayPromo(mount, {
+                variant: 'compact',
+                now: new Date('2026-12-03T10:00:00-05:00')
+            });
+            const compactDetails = mount.querySelector('.holiday-calendar-details');
+            expect(compactDetails.hasAttribute('open')).toBe(false);
+        } finally {
+            Object.defineProperty(window, 'innerWidth', { value: originalInnerWidth, configurable: true, writable: true });
+        }
+    });
+
     test('wires holiday promo CSS/JS cleanly across primary site pages and backend', () => {
         const pages = [
             'index.html',

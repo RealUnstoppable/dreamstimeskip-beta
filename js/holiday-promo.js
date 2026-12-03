@@ -10,7 +10,16 @@
  * 5. post_holiday           : Rest of the year (inactive, auto-resumes next November)
  */
 
-import { escapeHTML } from './utils.js';
+function escapeHTML(str) {
+    if (str == null) return "";
+    if (typeof str !== 'string') str = String(str);
+    return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+}
 
 export const HOLIDAY_TIMEZONE = 'America/New_York';
 
@@ -870,9 +879,23 @@ export async function copyAndApplySeasonalCode(code, discountPercent, buttonEl =
     return true;
 }
 
-function renderCalendarHtml(state, forceOpen = false) {
-    const isTeaserOrLive = state.phase === 'xmas_teaser' || state.phase === 'twelve_days_christmas';
-    const openAttr = (forceOpen || isTeaserOrLive) ? ' open' : '';
+export function isMobileHolidayViewport() {
+    if (typeof window === 'undefined') return false;
+    if (typeof window.innerWidth === 'number' && window.innerWidth > 0 && window.innerWidth <= 767) {
+        return true;
+    }
+    if (typeof window.matchMedia === 'function') {
+        try {
+            return Boolean(window.matchMedia('(max-width: 767px)').matches);
+        } catch (_) {
+            return false;
+        }
+    }
+    return false;
+}
+
+function renderCalendarHtml(state, defaultOpen = false) {
+    const openAttr = defaultOpen ? ' open' : '';
     const summaryLabel = state.phase === 'twelve_days_christmas'
         ? `🎄 View 12 Days of Christmas Calendar (Day ${state.dayNumber}/12 Unlocked)`
         : '🎄 Preview 12 Days of Christmas Calendar (Dec 14 – Dec 25)';
@@ -902,9 +925,21 @@ function renderCalendarHtml(state, forceOpen = false) {
 
     return `
         <details class="holiday-calendar-details"${openAttr}>
-            <summary class="holiday-calendar-toggle">${summaryLabel}</summary>
-            <div class="holiday-days-grid">
-                ${tiles}
+            <summary class="holiday-calendar-toggle">
+                <span class="holiday-calendar-summary-text">${summaryLabel}</span>
+                <span class="holiday-calendar-chevron" aria-hidden="true">▾</span>
+            </summary>
+            <div class="holiday-carousel-shell" data-holiday-carousel="calendar">
+                <div class="holiday-days-grid" role="region" aria-label="12 Days of Christmas Deals" tabindex="0">
+                    ${tiles}
+                </div>
+                <div class="holiday-carousel-controls" aria-label="12 Days Calendar Navigation">
+                    <span class="holiday-carousel-hint">Swipe horizontally to browse all 12 drops &rarr;</span>
+                    <div class="holiday-carousel-btns">
+                        <button type="button" class="holiday-carousel-btn" data-holiday-carousel-prev aria-label="Previous days">&lsaquo;</button>
+                        <button type="button" class="holiday-carousel-btn" data-holiday-carousel-next aria-label="Next days">&rsaquo;</button>
+                    </div>
+                </div>
             </div>
         </details>
     `;
@@ -918,18 +953,31 @@ function renderFullHolidayCard(state, options = {}) {
     const ctaLabel = options.ctaLabel || (state.todayDeal ? state.todayDeal.ctaLabel : 'Shop Holiday Deals →');
 
     const roadmapHtml = variant === 'full' ? `
-        <div class="holiday-roadmap" aria-label="Seasonal Sale Schedule">
-            ${state.stages.map(st => `
-                <div class="holiday-stage-pill is-${escapeHTML(st.status)}" data-stage="${escapeHTML(st.id)}">
-                    <span class="holiday-stage-status">${st.status === 'current' ? 'Active Now' : (st.status === 'done' ? 'Completed' : 'Upcoming')}</span>
-                    <span class="holiday-stage-title">${escapeHTML(st.title)}</span>
-                    <span class="holiday-stage-meta">${escapeHTML(st.windowLabel)} • ${escapeHTML(st.offerLabel)}</span>
+        <div class="holiday-carousel-shell holiday-roadmap-shell" data-holiday-carousel="roadmap">
+            <div class="holiday-roadmap" role="region" aria-label="Seasonal Sale Schedule" tabindex="0">
+                ${state.stages.map(st => `
+                    <div class="holiday-stage-pill is-${escapeHTML(st.status)}" data-stage="${escapeHTML(st.id)}">
+                        <span class="holiday-stage-status">${st.status === 'current' ? 'Active Now' : (st.status === 'done' ? 'Completed' : 'Upcoming')}</span>
+                        <span class="holiday-stage-title">${escapeHTML(st.title)}</span>
+                        <span class="holiday-stage-meta">${escapeHTML(st.windowLabel)} • ${escapeHTML(st.offerLabel)}</span>
+                    </div>
+                `).join('')}
+            </div>
+            <div class="holiday-carousel-controls" aria-label="Sale Schedule Navigation">
+                <span class="holiday-carousel-hint">Swipe roadmap stages &rarr;</span>
+                <div class="holiday-carousel-btns">
+                    <button type="button" class="holiday-carousel-btn" data-holiday-carousel-prev aria-label="Previous stage">&lsaquo;</button>
+                    <button type="button" class="holiday-carousel-btn" data-holiday-carousel-next aria-label="Next stage">&rsaquo;</button>
                 </div>
-            `).join('')}
+            </div>
         </div>
     ` : '';
 
     const showCalendar = variant === 'full' || state.phase === 'xmas_teaser' || state.phase === 'twelve_days_christmas';
+    const isTeaserOrLive = state.phase === 'xmas_teaser' || state.phase === 'twelve_days_christmas';
+    const shouldAutoOpenCalendar = typeof options.openCalendar === 'boolean'
+        ? options.openCalendar
+        : (variant !== 'compact' && !isMobileHolidayViewport() && isTeaserOrLive);
 
     return `
         <div class="holiday-hub-section${variant === 'compact' ? ' holiday-hub-section--compact' : ''}">
@@ -984,7 +1032,7 @@ function renderFullHolidayCard(state, options = {}) {
                     </div>
                 </div>
                 ${roadmapHtml}
-                ${showCalendar ? renderCalendarHtml(state, state.phase === 'xmas_teaser' || state.phase === 'twelve_days_christmas') : ''}
+                ${showCalendar ? renderCalendarHtml(state, shouldAutoOpenCalendar) : ''}
             </div>
         </div>
     `;
@@ -1052,6 +1100,25 @@ function wireHolidayContainerEvents(container, onApplyInline = null) {
                 checkoutBtn.click();
             }
         });
+    });
+
+    container.querySelectorAll('.holiday-carousel-shell').forEach((shell) => {
+        const track = shell.querySelector('.holiday-days-grid, .holiday-roadmap');
+        const prevBtn = shell.querySelector('[data-holiday-carousel-prev]');
+        const nextBtn = shell.querySelector('[data-holiday-carousel-next]');
+        if (!track) return;
+
+        const scrollTrack = (direction) => {
+            const distance = Math.max(220, Math.round((track.clientWidth || 280) * 0.8));
+            if (typeof track.scrollBy === 'function') {
+                track.scrollBy({ left: direction * distance, behavior: 'smooth' });
+            } else {
+                track.scrollLeft += direction * distance;
+            }
+        };
+
+        if (prevBtn) prevBtn.addEventListener('click', () => scrollTrack(-1));
+        if (nextBtn) nextBtn.addEventListener('click', () => scrollTrack(1));
     });
 }
 
