@@ -1,6 +1,6 @@
 {
-  "timestamp": "2026-12-05T12:59:35.780Z",
-  "dateFormatted": "Dec 5, 2026",
+  "timestamp": "2026-12-06T12:56:49.138Z",
+  "dateFormatted": "Dec 6, 2026",
   "overallStatus": "Maintenance",
   "badgeClass": "maintenance",
   "systems": [
@@ -92,6 +92,6 @@
   "operationalCount": 9,
   "offlineCount": 0,
   "maintenanceCount": 1,
-  "durationMs": 1530,
+  "durationMs": 1427,
   "allDiscoveredPagesCount": 52
 }
